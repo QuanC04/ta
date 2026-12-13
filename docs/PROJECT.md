@@ -93,6 +93,17 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
    ```
    `npm run dev` / `npm run build` tự chạy `scripts/copy-vendor-assets.mjs` trước: chép worker của pdf.js, lõi Tesseract và dữ liệu tiếng Anh `eng.traineddata` (~24 MB) vào `frontend/public/vendor/` (không commit) để nhập PDF/OCR chạy offline.
    Nếu backend không chạy ở cổng 3000: tạo `frontend/.env.local` với `NEXT_PUBLIC_API_URL=http://localhost:<cổng>`.
+4. Backend chạy thường trực trên máy (tự chạy khi đăng nhập Windows; frontend đặt trên Vercel):
+   ```powershell
+   cd backend
+   .\scripts\update.ps1              # build bản production vào dist-prod/ (không đụng dist/ của start:dev)
+   .\scripts\install-autostart.ps1   # đăng ký tác vụ "TA Backend" trong Task Scheduler và chạy ngay
+   ```
+   - `scripts/start.ps1` chạy `node dist-prod/main.js` ẩn, tự chạy lại sau 10 giây nếu backend dừng (vd. MySQL chưa sẵn sàng). Log ở `backend/logs/` (không commit).
+   - Có code mới: chạy lại `.\scripts\update.ps1` (build xong mới thay bản đang chạy; build lỗi thì bản cũ giữ nguyên).
+   - Bản thường trực và `pnpm run start:dev` cùng dùng cổng trong `.env`: khi code backend thì tạm dừng bản thường trực bằng `Stop-ScheduledTask -TaskName 'TA Backend'` rồi `.\scripts\stop-server.ps1`; dùng lại bằng `Start-ScheduledTask -TaskName 'TA Backend'`.
+   - Gỡ: `Unregister-ScheduledTask -TaskName 'TA Backend' -Confirm:$false`.
+   - Frontend trên Vercel, chỉ dùng trên chính máy chạy backend: không cần đặt `NEXT_PUBLIC_API_URL` (mặc định `http://localhost:3000`, trình duyệt cho trang HTTPS gọi `localhost`); chỉ cần thêm địa chỉ Vercel vào `CORS_ORIGIN` trong `backend/.env`. Muốn dùng từ thiết bị khác thì backend cần địa chỉ HTTPS (Tailscale serve / Cloudflare Tunnel), đặt vào `NEXT_PUBLIC_API_URL` rồi Redeploy.
 
 ## 4. Quy trình làm một tính năng
 1. Thống nhất yêu cầu → ghi vào mục **Lộ trình** bên dưới.
@@ -237,3 +248,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-13: Chạy thử Giai đoạn 3–4 với PDF mẫu: chia đúng 2 bài tại `CD1 Track 3` / `CD1 Track 11` (OCR đọc nhầm thành `Track 1`, sửa tay nhãn), nhận đúng người nói Amanda/Leo và Clive/Debbie. Sửa các lỗi tìm thấy: OCR đọc `I` thành `|` và bỏ dòng có nhiều chữ số; chọn MP3 cho đoạn sau làm đoạn trước bị đổi theo; tự dừng/lặp A-B không chạy khi tab ở nền (giờ kiểm tra cả trong `timeupdate`); phím P sau khi tự dừng phát nhầm câu kế tiếp; màn hình khớp thời gian lưu độ dài bài nếu chưa có.
 - 2026-12-13: Code Giai đoạn 5 – Từ vựng. Backend: module `vocab` (bộ thẻ, thẻ, ôn tập SM-2, nhập/xuất CSV), migration `vocab_decks_cards_reviews`. Frontend: trang `/vocab` (bộ thẻ), `/vocab/:id` (thẻ: thêm/sửa/xóa, tìm, nhập/xuất CSV), `/vocab/review` (ôn tập, phím Space/1–4/S/E/C), phím V trên trang nghe để lưu từ kèm câu gốc, huy hiệu "Từ vựng" trên trang chủ. Test bắt được lỗi: hàm lịch ôn trả cả hàng thẻ làm UPDATE ghi lại mọi cột — đã sửa để chỉ trả 4 trường lịch.
 - 2026-12-13: Chạy thử Giai đoạn 5: lưu từ bằng V (lấy đúng chữ bôi đen, câu và mốc 0:04–0:09, tự tạo bộ thẻ của bài), nhập CSV tiêu đề tiếng Việt (3 thẻ, giữ ô có dấu phẩy), ôn 4 thẻ bằng phím (thẻ Quên quay lại cuối buổi, lịch lưu đúng), trùng từ báo lỗi, sửa/xóa thẻ, nghe câu gốc tự dừng. Lưu ý: dev server Next đang chạy từ trước không nhận class Tailwind của file mới tạo (giao diện trang mới bị vỡ cho tới khi khởi động lại `npm run dev`); bản build có đủ CSS. Phiên âm IPA chuyển sang font thường vì font mono thiếu ký tự IPA.
+- 2026-12-13: Thêm script chạy backend thường trực (`backend/scripts/`: update, start, stop-server, install-autostart) qua Task Scheduler, build riêng vào `dist-prod/`; đã thử chạy ở cổng phụ và tự khởi động lại khi backend bị dừng. Thêm địa chỉ frontend Vercel vào `CORS_ORIGIN`.
