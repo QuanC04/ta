@@ -16,3 +16,9 @@ build/
 
 # Testing
 coverage/
+
+# App data
+backend/uploads/
+
+# Next.js generated
+next-env.d.ts

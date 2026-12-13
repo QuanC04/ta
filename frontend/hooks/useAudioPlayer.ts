@@ -1,0 +1,229 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RATE_MAX, RATE_MIN } from "@/lib/shortcuts";
+
+export interface LoopState {
+  a: number | null;
+  b: number | null;
+  enabled: boolean;
+  /** How many times to play the A-B segment; Infinity loops forever. */
+  repeat: number;
+  /** Times the segment has been played in the current run (1-based while looping). */
+  played: number;
+}
+
+export interface AudioPlayerOptions {
+  initialPosition?: number;
+  initialRate?: number;
+  onDuration?: (duration: number) => void;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+const roundRate = (rate: number) => Math.round(clamp(rate, RATE_MIN, RATE_MAX) * 100) / 100;
+
+const EMPTY_LOOP: LoopState = { a: null, b: null, enabled: false, repeat: Infinity, played: 1 };
+
+/**
+ * Wraps an <audio> element: playback, precise seeking, speed, volume and A-B looping.
+ * Render `<audio ref={audioRef} src=... />` and drive it with the returned actions.
+ */
+export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuration }: AudioPlayerOptions = {}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(initialPosition);
+  const [duration, setDuration] = useState(0);
+  const [rate, setRateState] = useState(roundRate(initialRate));
+  const [volume, setVolumeState] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [loop, setLoop] = useState<LoopState>(EMPTY_LOOP);
+  const [error, setError] = useState<string | null>(null);
+
+  const loopRef = useRef(loop);
+  const initial = useRef({ position: initialPosition, rate: roundRate(initialRate), onDuration });
+
+  useEffect(() => {
+    loopRef.current = loop;
+  }, [loop]);
+
+  // Wire the element's events once.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    // Some MP3s report their duration only after loadedmetadata (via durationchange),
+    // so both events land here; the saved position and speed are applied once.
+    let applied = false;
+    const onLoaded = () => {
+      const d = audio.duration;
+      if (!Number.isFinite(d) || d <= 0) return;
+      setDuration(d);
+      if (applied) return;
+      applied = true;
+      const start = initial.current.position;
+      if (start > 0 && start < d - 1) audio.currentTime = start;
+      audio.playbackRate = initial.current.rate;
+      audio.preservesPitch = true; // slower speech, same voice
+      setCurrentTime(audio.currentTime);
+      initial.current.onDuration?.(d);
+    };
+    const onPlay = () => setPlaying(true);
+    const onPause = () => setPlaying(false);
+    const onTime = () => setCurrentTime(audio.currentTime);
+    const onRate = () => setRateState(roundRate(audio.playbackRate));
+    const onVolume = () => {
+      setVolumeState(audio.volume);
+      setMuted(audio.muted);
+    };
+    const onError = () => setError("Không tải được file âm thanh.");
+
+    if (audio.readyState >= 1) onLoaded();
+    audio.addEventListener("loadedmetadata", onLoaded);
+    audio.addEventListener("durationchange", onLoaded);
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("ended", onPause);
+    audio.addEventListener("timeupdate", onTime);
+    audio.addEventListener("seeked", onTime);
+    audio.addEventListener("ratechange", onRate);
+    audio.addEventListener("volumechange", onVolume);
+    audio.addEventListener("error", onError);
+    return () => {
+      audio.removeEventListener("loadedmetadata", onLoaded);
+      audio.removeEventListener("durationchange", onLoaded);
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onPause);
+      audio.removeEventListener("timeupdate", onTime);
+      audio.removeEventListener("seeked", onTime);
+      audio.removeEventListener("ratechange", onRate);
+      audio.removeEventListener("volumechange", onVolume);
+      audio.removeEventListener("error", onError);
+    };
+  }, []);
+
+  // While playing, check every frame: smooth time display and an A-B jump that lands on time
+  // (timeupdate alone fires only ~4 times a second).
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    const tick = () => {
+      const audio = audioRef.current;
+      if (audio) {
+        const { a, b, enabled, repeat, played } = loopRef.current;
+        if (enabled && a !== null && b !== null && audio.currentTime >= b) {
+          if (played < repeat) {
+            audio.currentTime = a;
+            setLoop((l) => ({ ...l, played: l.played + 1 }));
+          } else {
+            setLoop((l) => ({ ...l, enabled: false, played: 1 })); // done: play on past B
+          }
+        }
+        setCurrentTime((t) => (Math.abs(t - audio.currentTime) > 0.03 ? audio.currentTime : t));
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+
+  const togglePlay = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) audio.play().catch(() => setError("Trình duyệt chặn phát âm thanh, hãy bấm nút Phát."));
+    else audio.pause();
+  }, []);
+
+  const seekTo = useCallback((time: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const max = Number.isFinite(audio.duration) ? audio.duration : time;
+    audio.currentTime = clamp(time, 0, max);
+    setCurrentTime(audio.currentTime);
+  }, []);
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      const audio = audioRef.current;
+      if (audio) seekTo(audio.currentTime + delta);
+    },
+    [seekTo],
+  );
+
+  const seekToFraction = useCallback(
+    (fraction: number) => {
+      const audio = audioRef.current;
+      if (audio && Number.isFinite(audio.duration)) seekTo(audio.duration * fraction);
+    },
+    [seekTo],
+  );
+
+  const setRate = useCallback((next: number) => {
+    const audio = audioRef.current;
+    if (audio) audio.playbackRate = roundRate(next);
+  }, []);
+
+  const changeRate = useCallback((delta: number) => {
+    const audio = audioRef.current;
+    if (audio) audio.playbackRate = roundRate(audio.playbackRate + delta);
+  }, []);
+
+  const setVolume = useCallback((next: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = clamp(next, 0, 1);
+    if (audio.volume > 0) audio.muted = false;
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) audio.muted = !audio.muted;
+  }, []);
+
+  const markA = useCallback(() => {
+    const t = audioRef.current?.currentTime ?? 0;
+    setLoop((l) => {
+      const b = l.b !== null && l.b > t + 0.1 ? l.b : null;
+      return { ...l, a: t, b, enabled: b !== null, played: 1 };
+    });
+  }, []);
+
+  const markB = useCallback(() => {
+    const t = audioRef.current?.currentTime ?? 0;
+    setLoop((l) => {
+      const a = l.a ?? 0;
+      if (t <= a + 0.1) return l; // B must come after A
+      return { ...l, a, b: t, enabled: true, played: 1 };
+    });
+  }, []);
+
+  const toggleLoop = useCallback(() => {
+    setLoop((l) => (l.a !== null && l.b !== null ? { ...l, enabled: !l.enabled, played: 1 } : l));
+  }, []);
+
+  const clearLoop = useCallback(() => setLoop((l) => ({ ...EMPTY_LOOP, repeat: l.repeat })), []);
+
+  const setRepeat = useCallback((repeat: number) => setLoop((l) => ({ ...l, repeat, played: 1 })), []);
+
+  return {
+    audioRef,
+    state: { playing, currentTime, duration, rate, volume, muted, loop, error },
+    actions: {
+      togglePlay,
+      seekTo,
+      seekBy,
+      seekToFraction,
+      setRate,
+      changeRate,
+      setVolume,
+      toggleMute,
+      markA,
+      markB,
+      toggleLoop,
+      clearLoop,
+      setRepeat,
+    },
+  };
+}
+
+export type AudioPlayer = ReturnType<typeof useAudioPlayer>;
