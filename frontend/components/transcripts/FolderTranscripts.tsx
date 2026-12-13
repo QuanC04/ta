@@ -27,6 +27,8 @@ import { playlistOf } from "@/lib/sort";
 import { autoSegments, linesToTranscript, segmentLines } from "@/lib/transcript";
 import { PdfReader } from "./PdfReader";
 import { flattenPages, SplitEditor } from "./SplitEditor";
+import { BackLink } from "../ui/BackLink";
+import { linkClass } from "../ui/link-styles";
 
 /** Delay before the split is saved after the last change. */
 const AUTOSAVE_MS = 800;
@@ -191,18 +193,16 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href="/" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
-        ← Thư viện bài nghe
-      </Link>
+      <BackLink href="/">Thư viện bài nghe</BackLink>
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Lời thoại · {folder?.name ?? "…"}</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-ink-muted">
           Một file PDF cho cả thư mục: đọc một lần, chia thành từng đoạn rồi ghép mỗi đoạn với file MP3 của nó.
           {tracks.length > 0 && ` Thư mục có ${tracks.length} bài, ${summaries.filter((s) => tracks.some((t) => t.id === s.trackId)).length} bài đã có lời thoại.`}
         </p>
       </header>
 
-      {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+      {error && <p className="rounded-control bg-danger-soft px-4 py-3 text-danger-strong">{error}</p>}
 
       {!doc && folder && (
         <>
@@ -211,13 +211,13 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
             <section className="flex flex-col gap-2">
               <h2 className="font-semibold">PDF đã đọc trước đó</h2>
               {documents.map((d) => (
-                <div key={d.id} className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-900">
+                <div key={d.id} className="flex items-center gap-3 rounded-control border border-line bg-surface px-4 py-2 text-sm">
                   <span className="flex-1 truncate">{d.fileName}</span>
-                  <span className="text-xs text-zinc-500">{new Date(d.updatedAt).toLocaleString("vi-VN")}</span>
-                  <button type="button" onClick={() => void open(d.id)} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                  <span className="text-xs text-ink-muted">{new Date(d.updatedAt).toLocaleString("vi-VN")}</span>
+                  <button type="button" onClick={() => void open(d.id)} className={linkClass}>
                     Mở để chia bài
                   </button>
-                  <button type="button" onClick={() => void remove(d)} className="text-zinc-400 hover:text-red-600">
+                  <button type="button" onClick={() => void remove(d)} className="text-ink-faint hover:text-danger-strong">
                     Xóa
                   </button>
                 </div>
@@ -229,29 +229,29 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
 
       {doc && (
         <>
-          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 text-sm shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
-            <button type="button" onClick={() => setDoc(null)} className="text-zinc-500 hover:underline">
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-control border border-line bg-surface/95 px-4 py-3 text-sm shadow-soft backdrop-blur">
+            <button type="button" onClick={() => setDoc(null)} className="text-ink-muted hover:underline">
               ← Chọn PDF khác
             </button>
             <span className="truncate font-medium">{doc.fileName}</span>
-            <span className="text-xs text-zinc-500">
+            <span className="text-xs text-ink-muted">
               {saveState === "saving" ? "Đang lưu…" : saveState === "error" ? "Chưa lưu được cách chia" : "Đã lưu cách chia"}
             </span>
-            <span className="ml-auto text-xs text-zinc-500">
+            <span className="ml-auto text-xs text-ink-muted">
               {ready} đoạn đã ghép MP3{duplicates && " · có MP3 bị gán cho 2 đoạn"}
             </span>
             <button
               type="button"
               disabled={busy || ready === 0 || duplicates}
               onClick={() => void createTranscripts()}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white disabled:opacity-50"
+              className="rounded-control bg-accent px-3 py-1.5 font-semibold text-on-accent shadow-soft lift disabled:opacity-50"
             >
               {busy ? "Đang tạo…" : "Tạo lời thoại"}
             </button>
           </div>
 
           {created && (
-            <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+            <div className="rounded-control bg-success-soft px-4 py-3 text-sm text-success-ink">
               Đã tạo lời thoại cho {created.length} bài. Bước tiếp theo: soát chữ và khớp thời gian.
               <ul className="mt-2 flex flex-col gap-1">
                 {created.map((c) => (
@@ -267,7 +267,7 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
           )}
 
           {tracks.length === 0 && (
-            <p className="text-sm text-amber-600">Thư mục chưa có file MP3 nào. Tải MP3 vào thư mục trước rồi quay lại ghép.</p>
+            <p className="text-sm text-honey-strong">Thư mục chưa có file MP3 nào. Tải MP3 vào thư mục trước rồi quay lại ghép.</p>
           )}
 
           <SplitEditor

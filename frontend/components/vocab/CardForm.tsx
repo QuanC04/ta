@@ -2,6 +2,8 @@
 
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { CardFields } from "@/lib/api";
+import { Button } from "../ui/Button";
+import { fieldClass } from "../ui/field-styles";
 import { SpeakButton } from "./SpeakButton";
 
 const EMPTY: CardFields = { word: "", phonetic: "", meaning: "", example: "", note: "" };
@@ -19,8 +21,7 @@ interface CardFormProps {
   autoFocus?: boolean;
 }
 
-const input =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950";
+const input = `w-full ${fieldClass}`;
 
 export function CardForm({ initial, submitLabel, onSubmit, onCancel, extra, resetAfterSave, autoFocus }: CardFormProps) {
   const [fields, setFields] = useState<CardFields>({ ...EMPTY, ...initial });
@@ -53,7 +54,7 @@ export function CardForm({ initial, submitLabel, onSubmit, onCancel, extra, rese
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
       <div className="grid gap-2 sm:grid-cols-[2fr_1fr]">
-        <label className="flex flex-col gap-1 text-xs text-zinc-500">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
           Từ / cụm từ
           <span className="flex items-center gap-1">
             <input
@@ -62,43 +63,39 @@ export function CardForm({ initial, submitLabel, onSubmit, onCancel, extra, rese
               required
               maxLength={200}
               autoFocus={autoFocus}
-              className={`${input} text-base font-medium`}
+              className={`${input} text-base font-semibold`}
               placeholder="vd. enquire"
             />
             <SpeakButton text={fields.word} />
           </span>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-zinc-500">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
           Phiên âm
           <input value={fields.phonetic} onChange={set("phonetic")} maxLength={200} className={input} placeholder="/ɪnˈkwaɪə/" />
         </label>
       </div>
-      <label className="flex flex-col gap-1 text-xs text-zinc-500">
+      <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
         Nghĩa tiếng Việt
         <input value={fields.meaning} onChange={set("meaning")} maxLength={1000} className={input} placeholder="hỏi thông tin" />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-zinc-500">
+      <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
         Câu ví dụ
         <textarea value={fields.example} onChange={set("example")} maxLength={2000} rows={2} className={input} />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-zinc-500">
+      <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
         Ghi chú
         <input value={fields.note} onChange={set("note")} maxLength={2000} className={input} placeholder="từ loại, cách dùng, từ đồng nghĩa…" />
       </label>
       {extra}
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-sm text-danger-strong">{error}</p>}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={busy || !fields.word.trim()}
-          className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-        >
+        <Button type="submit" variant="primary" disabled={busy || !fields.word.trim()}>
           {busy ? "Đang lưu…" : submitLabel}
-        </button>
+        </Button>
         {onCancel && (
-          <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">
+          <Button variant="ghost" onClick={onCancel}>
             Hủy
-          </button>
+          </Button>
         )}
       </div>
     </form>

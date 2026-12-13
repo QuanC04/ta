@@ -71,21 +71,21 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
         return (
           <section
             key={segment.start}
-            className={`rounded-2xl border bg-white dark:bg-zinc-900 ${
-              segment.skip ? "border-dashed border-zinc-300 opacity-60 dark:border-zinc-700" : "border-zinc-200 dark:border-zinc-800"
+            className={`rounded-card border bg-surface ${
+              segment.skip ? "border-dashed border-line-strong/60 opacity-60" : "border-line"
             }`}
           >
-            <header className="flex flex-col gap-2 border-b border-zinc-200 p-3 dark:border-zinc-800">
+            <header className="flex flex-col gap-2 border-b border-line p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-zinc-100 px-1.5 text-xs tabular-nums text-zinc-500 dark:bg-zinc-800">Đoạn {index + 1}</span>
+                <span className="rounded bg-sunken px-1.5 text-xs tabular-nums text-ink-muted">Đoạn {index + 1}</span>
                 <input
                   value={segment.label ?? ""}
                   placeholder="Nhãn trong sách, vd. CD1 Track 3"
                   maxLength={100}
                   onChange={(e) => update(index, { label: e.target.value || null })}
-                  className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 font-medium hover:border-zinc-300 focus:border-indigo-400 dark:hover:border-zinc-700"
+                  className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 font-medium hover:border-line-strong/60 focus:border-accent"
                 />
-                <span className="text-xs text-zinc-500">
+                <span className="text-xs text-ink-muted">
                   {wordCount(own)} từ · ≈ {formatTime(estimatedSeconds(own))} khi đọc
                 </span>
                 <label className="flex items-center gap-1 text-sm">
@@ -97,7 +97,7 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
                     type="button"
                     title="Gộp đoạn này vào đoạn phía trên"
                     onClick={() => mergeIntoPrevious(index)}
-                    className="rounded px-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
+                    className="rounded px-1.5 text-ink-faint hover:bg-sunken hover:text-ink"
                   >
                     ×
                   </button>
@@ -109,8 +109,8 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
                   <select
                     value={segment.trackId ?? ""}
                     onChange={(e) => update(index, { trackId: e.target.value ? Number(e.target.value) : null })}
-                    className={`rounded-lg border bg-transparent px-2 py-1 dark:bg-zinc-900 ${
-                      selected ? "border-emerald-500" : "border-zinc-300 dark:border-zinc-700"
+                    className={`rounded-lg border bg-transparent px-2 py-1 ${
+                      selected ? "border-success" : "border-line-strong/60"
                     }`}
                   >
                     <option value="">— Chọn file MP3 —</option>
@@ -126,24 +126,24 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
                     })}
                   </select>
                   {selected && withTranscript.has(selected.id) && (
-                    <span className="text-xs text-amber-600">bài này đã có lời thoại, sẽ bị thay</span>
+                    <span className="text-xs text-honey-strong">bài này đã có lời thoại, sẽ bị thay</span>
                   )}
-                  <span className="text-xs text-zinc-500">Gợi ý theo độ dài:</span>
+                  <span className="text-xs text-ink-muted">Gợi ý theo độ dài:</span>
                   {suggestions.map((t) => (
-                    <span key={t.id} className="flex items-center overflow-hidden rounded-full border border-zinc-200 text-xs dark:border-zinc-700">
+                    <span key={t.id} className="flex items-center overflow-hidden rounded-full border border-line text-xs">
                       <button
                         type="button"
                         title="Nghe thử 10 giây đầu"
                         onClick={() => preview.toggle(t)}
-                        className="px-2 py-0.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        className="px-2 py-0.5 hover:bg-sunken"
                       >
                         {preview.playingId === t.id ? "■" : "▶"}
                       </button>
                       <button
                         type="button"
                         onClick={() => update(index, { trackId: t.id })}
-                        className={`max-w-48 truncate border-l border-zinc-200 px-2 py-0.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800 ${
-                          assigned.has(t.id) && assigned.get(t.id) !== index ? "text-zinc-400" : ""
+                        className={`max-w-48 truncate border-l border-line px-2 py-0.5 hover:bg-sunken ${
+                          assigned.has(t.id) && assigned.get(t.id) !== index ? "text-ink-faint" : ""
                         }`}
                       >
                         {t.title}
@@ -161,25 +161,25 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
                 return (
                   <li key={lineIndex}>
                     {line.firstOfPage && (
-                      <div className="flex items-center gap-2 px-3 pt-2 text-xs text-zinc-400">
+                      <div className="flex items-center gap-2 px-3 pt-2 text-xs text-ink-faint">
                         Trang {line.page}
-                        <span className={`rounded px-1 ${line.source === "ocr" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"}`}>
+                        <span className={`rounded px-1 ${line.source === "ocr" ? "bg-honey-soft text-honey-ink" : "bg-success-soft text-success-ink"}`}>
                           {line.source === "ocr" ? "OCR – nên soát kỹ" : "chữ gốc"}
                         </span>
                         {onReOcr && line.source === "text" && (
-                          <button type="button" disabled={reOcrPage !== null} onClick={() => onReOcr(line.page)} className="hover:text-indigo-600 hover:underline disabled:opacity-50">
+                          <button type="button" disabled={reOcrPage !== null} onClick={() => onReOcr(line.page)} className="hover:text-ink hover:underline disabled:opacity-50">
                             {reOcrPage === line.page ? "đang OCR…" : "đọc lại bằng OCR"}
                           </button>
                         )}
                       </div>
                     )}
-                    <div className="group flex items-start gap-2 px-3 py-0.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                      <span className={`flex-1 ${headingOf(text) ? "font-semibold text-indigo-700 dark:text-indigo-300" : ""}`}>{text}</span>
+                    <div className="group flex items-start gap-2 px-3 py-0.5 hover:bg-sunken">
+                      <span className={`flex-1 ${headingOf(text) ? "font-semibold text-accent-strong" : ""}`}>{text}</span>
                       {k > 0 && (
                         <button
                           type="button"
                           onClick={() => splitAt(lineIndex)}
-                          className="invisible shrink-0 rounded border border-indigo-300 px-1.5 text-xs text-indigo-600 group-hover:visible dark:border-indigo-700 dark:text-indigo-400"
+                          className="invisible shrink-0 rounded border border-accent px-1.5 text-xs text-accent-strong group-hover:visible"
                         >
                           Bài mới bắt đầu từ đây
                         </button>

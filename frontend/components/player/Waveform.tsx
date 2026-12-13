@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useThemeColors } from "@/hooks/useThemeColors";
 import { formatTime } from "@/lib/format";
 import type { WaveformZoom } from "@/lib/shortcuts";
 
@@ -20,13 +21,24 @@ interface WaveformProps {
 const HEIGHT = 88;
 const BAR = 2;
 const GAP = 1;
-const COLORS = {
-  played: "#4f46e5", // indigo-600
-  unplayed: "#a1a1aa", // zinc-400
-  loop: "rgba(245, 158, 11, 0.22)", // amber-500
-  loopEdge: "#f59e0b",
-  bookmark: "#e11d48", // rose-600
-  playhead: "#4f46e5",
+/** Colour tokens from globals.css (--wave-*), with the light values as fallback. */
+const COLOR_TOKENS = {
+  played: "--wave-played",
+  unplayed: "--wave-unplayed",
+  loop: "--wave-loop",
+  loopIdle: "--wave-loop-idle",
+  loopEdge: "--wave-loop-edge",
+  bookmark: "--wave-bookmark",
+  playhead: "--wave-playhead",
+};
+const FALLBACK_COLORS = {
+  played: "#d9825c",
+  unplayed: "#c9b8a4",
+  loop: "rgba(233, 184, 92, 0.28)",
+  loopIdle: "rgba(147, 122, 100, 0.16)",
+  loopEdge: "#c99232",
+  bookmark: "#b4466a",
+  playhead: "#a34922",
 };
 
 /** Visible time range: the whole track, or a window that follows the playhead. */
@@ -48,6 +60,7 @@ export function Waveform(props: WaveformProps) {
   const [dragTime, setDragTime] = useState<number | null>(null);
   /** Playback time when the drag started: the view stays put while dragging. */
   const [dragAnchor, setDragAnchor] = useState<number | null>(null);
+  const COLORS = useThemeColors(COLOR_TOKENS, FALLBACK_COLORS);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -76,7 +89,7 @@ export function Waveform(props: WaveformProps) {
 
     if (loopA !== null) {
       const right = loopB ?? loopA;
-      ctx.fillStyle = loopEnabled ? COLORS.loop : "rgba(161, 161, 170, 0.2)";
+      ctx.fillStyle = loopEnabled ? COLORS.loop : COLORS.loopIdle;
       ctx.fillRect(x(loopA), 0, Math.max(2, x(right) - x(loopA)), HEIGHT);
       ctx.fillStyle = COLORS.loopEdge;
       ctx.fillRect(x(loopA) - 0.5, 0, 1, HEIGHT);
@@ -111,7 +124,7 @@ export function Waveform(props: WaveformProps) {
 
     ctx.fillStyle = COLORS.playhead;
     ctx.fillRect(x(shownTime) - 1, 0, 2, HEIGHT);
-  }, [peaks, pointsPerSec, width, start, end, span, shownTime, loopA, loopB, loopEnabled, bookmarkTimes]);
+  }, [peaks, pointsPerSec, width, start, end, span, shownTime, loopA, loopB, loopEnabled, bookmarkTimes, COLORS]);
 
   const timeAt = (clientX: number) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -125,7 +138,7 @@ export function Waveform(props: WaveformProps) {
       <canvas
         ref={canvasRef}
         style={{ width: "100%", height: HEIGHT }}
-        className="block cursor-pointer touch-none rounded-lg bg-zinc-50 dark:bg-zinc-950"
+        className="block cursor-pointer touch-none rounded-control bg-sunken shadow-well"
         role="img"
         aria-label="Dạng sóng âm, bấm để tua"
         onPointerDown={(e) => {
@@ -141,7 +154,7 @@ export function Waveform(props: WaveformProps) {
         }}
       />
       {zoom !== "full" && (
-        <div className="mt-0.5 flex justify-between font-mono text-xs tabular-nums text-zinc-400">
+        <div className="mt-0.5 flex justify-between font-mono text-xs tabular-nums text-ink-muted">
           <span>{formatTime(start)}</span>
           <span>{formatTime(end)}</span>
         </div>

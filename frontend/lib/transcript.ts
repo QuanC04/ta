@@ -5,6 +5,15 @@ import type { DocumentSegment, TranscriptLine } from "./api";
 /** Speaking speed used to guess which MP3 a block of text belongs to. */
 export const WORDS_PER_MINUTE = 150;
 
+/**
+ * Dictation lines are short enough to type after one hearing (like dailydictation.com):
+ * shorter pieces are joined to the next one, longer sentences are cut at a comma.
+ */
+export const DICTATION_MIN_WORDS = 3;
+export const DICTATION_MAX_WORDS = 20;
+/** A long sentence is only cut where both parts keep at least this many words. */
+export const DICTATION_MIN_PART_WORDS = 5;
+
 const TIME = String.raw`(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})`;
 const CUE_TIME = new RegExp(`^\\s*${TIME}\\s*-->\\s*${TIME}`);
 
@@ -152,7 +161,7 @@ export function linesToTranscript(raw: readonly string[]): TranscriptLine[] {
   const blank = { startSec: null, endSec: null };
 
   if (speakers.size === 0) {
-    return splitSentences(lines.join(" ")).map((text) => ({ speaker: null, text, ...blank }));
+    return splitForDictation(lines.join(" ")).map((text) => ({ speaker: null, text, ...blank }));
   }
 
   const turns: TranscriptLine[] = [];
@@ -166,7 +175,57 @@ export function linesToTranscript(raw: readonly string[]): TranscriptLine[] {
       turns.push({ speaker: null, text: line, ...blank });
     }
   }
-  return turns;
+  // One line per dictation-sized piece; every piece keeps its speaker.
+  return turns.flatMap((turn) => splitForDictation(turn.text).map((text) => ({ ...turn, text })));
+}
+
+// --- Dictation-sized lines -------------------------------------------------------
+
+const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
+
+/** Cuts a sentence that is too long after the , ; : or dash nearest its middle, again and again. */
+function cutLong(sentence: string): string[] {
+  const words = wordsOf(sentence);
+  if (words.length <= DICTATION_MAX_WORDS) return [sentence];
+  let best = -1;
+  // Cut after words[k]: both parts must keep DICTATION_MIN_PART_WORDS words.
+  for (let k = DICTATION_MIN_PART_WORDS - 1; k < words.length - DICTATION_MIN_PART_WORDS; k++) {
+    const pause = /[,;:\u2014\u2013]$/.test(words[k]) || /^[-\u2014\u2013]$/.test(words[k]);
+    if (pause && (best < 0 || Math.abs(k + 1 - words.length / 2) < Math.abs(best + 1 - words.length / 2))) best = k;
+  }
+  if (best < 0) return [sentence];
+  return [...cutLong(words.slice(0, best + 1).join(" ")), ...cutLong(words.slice(best + 1).join(" "))];
+}
+
+/**
+ * Text → pieces for dictation: one sentence each, long sentences cut at a comma, and very
+ * short ones ("Yes." "Oh, right.") joined to the next piece (or the previous, at the end).
+ */
+export function splitForDictation(text: string): string[] {
+  const pieces = splitSentences(text).flatMap(cutLong);
+  const joined: string[] = [];
+  let carry = "";
+  for (const piece of pieces) {
+    const withCarry = carry ? `${carry} ${piece}` : piece;
+    if (wordsOf(piece).length < DICTATION_MIN_WORDS) {
+      carry = withCarry;
+      continue;
+    }
+    joined.push(withCarry);
+    carry = "";
+  }
+  if (carry) {
+    if (joined.length > 0) joined[joined.length - 1] += ` ${carry}`;
+    else joined.push(carry);
+  }
+  return joined;
+}
+
+/** Splits one transcript line for dictation; only the first piece keeps the line's start. */
+export function splitLineForDictation(line: TranscriptLine): TranscriptLine[] {
+  const parts = splitForDictation(line.text);
+  if (parts.length < 2) return [line];
+  return parts.map((text, k) => ({ speaker: line.speaker, text, startSec: k === 0 ? line.startSec : null, endSec: null }));
 }
 
 export function wordCount(lines: readonly string[]): number {

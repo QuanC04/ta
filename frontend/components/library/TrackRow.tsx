@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Folder, Track, TranscriptSummary } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { fieldClass } from "../ui/field-styles";
 
 interface TrackRowProps {
   track: Track;
@@ -27,7 +30,7 @@ export function TrackRow({ track, folders, transcript, onRename, onMove, onDelet
   };
 
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:flex-nowrap">
       <div className="min-w-0 flex-1">
         {renaming ? (
           <input
@@ -44,34 +47,30 @@ export function TrackRow({ track, folders, transcript, onRename, onMove, onDelet
               }
             }}
             aria-label="Tên bài"
-            className="w-full rounded-md border border-indigo-400 bg-transparent px-2 py-0.5 font-medium outline-none"
+            className={`w-full ${fieldClass} font-semibold`}
           />
         ) : (
-          <Link href={`/listen/${track.id}`} className="block truncate font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
+          <Link href={`/listen/${track.id}`} className="block truncate font-semibold underline-offset-2 hover:underline">
             {track.title}
           </Link>
         )}
-        <p className="text-sm text-zinc-500">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
+          <span>
           {track.durationSec ? formatTime(track.durationSec) : "—"} · {formatBytes(track.sizeBytes)}
           {track.positionSec > 0 && ` · nghe đến ${formatTime(track.positionSec)}`}
+          </span>
           {transcript && (
-            <Link
-              href={`/listen/${track.id}/transcript`}
-              title={transcript.label ?? undefined}
-              className={`ml-2 rounded px-1.5 py-0.5 text-xs ${
-                transcript.syncedCount === transcript.lineCount
-                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
-                  : "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300"
-              }`}
-            >
-              {transcript.syncedCount === transcript.lineCount
-                ? "Có lời thoại"
-                : `Lời thoại · khớp ${transcript.syncedCount}/${transcript.lineCount}`}
+            <Link href={`/listen/${track.id}/transcript`} title={transcript.label ?? undefined} className="hover:opacity-80">
+              <Badge tone={transcript.syncedCount === transcript.lineCount ? "success" : "honey"}>
+                {transcript.syncedCount === transcript.lineCount
+                  ? "Có lời thoại"
+                  : `Lời thoại · khớp ${transcript.syncedCount}/${transcript.lineCount}`}
+              </Badge>
             </Link>
           )}
         </p>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-          <div className="h-full bg-indigo-500" style={{ width: `${done * 100}%` }} />
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken shadow-well">
+          <div className="h-full rounded-full bg-accent" style={{ width: `${done * 100}%` }} />
         </div>
       </div>
 
@@ -80,7 +79,7 @@ export function TrackRow({ track, folders, transcript, onRename, onMove, onDelet
           value={track.folderId ?? ""}
           onChange={(e) => void onMove(track, e.target.value ? Number(e.target.value) : null)}
           aria-label="Thư mục"
-          className="w-32 shrink-0 truncate rounded-lg border border-zinc-200 bg-transparent px-2 py-1 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
+          className={`w-32 shrink-0 truncate ${fieldClass} py-1 text-ink-muted`}
         >
           <option value="">Chưa xếp</option>
           {folders.map((f) => (
@@ -90,20 +89,12 @@ export function TrackRow({ track, folders, transcript, onRename, onMove, onDelet
           ))}
         </select>
       )}
-      <button
-        type="button"
-        onClick={() => setRenaming(true)}
-        className="shrink-0 rounded-lg px-2 py-1 text-sm text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-      >
+      <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setRenaming(true)}>
         Đổi tên
-      </button>
-      <button
-        type="button"
-        onClick={() => void onDelete(track)}
-        className="shrink-0 rounded-lg px-2 py-1 text-sm text-zinc-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950"
-      >
+      </Button>
+      <Button variant="danger" size="sm" className="shrink-0" onClick={() => void onDelete(track)}>
         Xóa
-      </button>
+      </Button>
     </li>
   );
 }

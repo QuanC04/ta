@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Bookmark } from "@/lib/api";
 import { formatPreciseTime } from "@/lib/format";
+import { Button } from "../ui/Button";
+import { Card } from "../ui/Card";
+import { inlineFieldClass } from "../ui/field-styles";
+import { Kbd } from "../ui/Kbd";
 
 interface BookmarksPanelProps {
   bookmarks: Bookmark[];
@@ -24,28 +28,26 @@ export function BookmarksPanel(props: BookmarksPanelProps) {
   for (const b of bookmarks) if (b.timeSec <= currentTime + 0.05) activeId = b.id;
 
   return (
-    <section className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+    <Card>
       <div className="mb-3 flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-          Bookmark & ghi chú {bookmarks.length > 0 && <span className="text-zinc-400">({bookmarks.length})</span>}
+        <h3 className="text-sm font-bold text-ink">
+          Bookmark & ghi chú {bookmarks.length > 0 && <span className="font-normal text-ink-muted">({bookmarks.length})</span>}
         </h3>
-        <span className="font-mono text-xs text-zinc-400">N  ,  .</span>
+        <span className="font-mono text-xs text-ink-muted">N  ,  .</span>
       </div>
 
-      <button
-        type="button"
-        onClick={onAdd}
-        className="mb-3 rounded-lg border border-zinc-200 px-2.5 py-1 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-      >
-        + Đánh dấu tại {formatPreciseTime(currentTime)}
-      </button>
+      <Button size="sm" onClick={onAdd} className="mb-3">
+        <span className="text-mark" aria-hidden>
+          ●
+        </span>
+        Đánh dấu tại <span className="font-mono tabular-nums">{formatPreciseTime(currentTime)}</span>
+      </Button>
 
-      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="mb-2 text-sm text-danger-strong">{error}</p>}
 
       {bookmarks.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          Chưa có bookmark. Bấm <kbd className="rounded border px-1 font-mono text-xs">N</kbd> khi nghe đến chỗ khó hoặc
-          từ mới để đánh dấu và ghi chú.
+        <p className="text-sm text-ink-muted">
+          Chưa có bookmark. Bấm <Kbd>N</Kbd> khi nghe đến chỗ khó hoặc từ mới để đánh dấu và ghi chú.
         </p>
       ) : (
         <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
@@ -62,7 +64,7 @@ export function BookmarksPanel(props: BookmarksPanelProps) {
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -94,13 +96,13 @@ function BookmarkRow({
 
   return (
     <li
-      className={`flex items-center gap-2 rounded-lg px-2 py-1 ${active ? "bg-indigo-50 dark:bg-indigo-950/40" : ""}`}
+      className={`flex items-center gap-2 rounded-control px-2 py-1 ${active ? "bg-mark-soft" : ""}`}
     >
       <button
         type="button"
         onClick={() => onSeek(bookmark.timeSec)}
         title="Nghe từ đây"
-        className="shrink-0 rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-sm tabular-nums text-indigo-700 hover:bg-indigo-100 dark:bg-zinc-800 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+        className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-sm font-semibold tabular-nums ${active ? "bg-mark text-surface" : "bg-sunken text-ink hover:bg-mark-soft"}`}
       >
         {formatPreciseTime(bookmark.timeSec)}
       </button>
@@ -115,14 +117,14 @@ function BookmarkRow({
           if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); // back to the shortcuts
         }}
         aria-label={`Ghi chú tại ${formatPreciseTime(bookmark.timeSec)}`}
-        className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-0.5 text-sm hover:border-zinc-200 focus:border-indigo-400 focus:outline-none dark:hover:border-zinc-700"
+        className={`min-w-0 flex-1 ${inlineFieldClass}`}
       />
       <button
         type="button"
         onClick={() => onRemove(bookmark.id)}
         aria-label="Xóa bookmark"
         title="Xóa bookmark"
-        className="shrink-0 rounded px-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950"
+        className="shrink-0 rounded-full px-2 text-ink-muted hover:bg-danger-soft hover:text-danger-ink"
       >
         ×
       </button>

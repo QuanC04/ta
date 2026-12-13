@@ -21,11 +21,18 @@ import {
   updateDeck,
 } from "@/lib/api";
 import { MAX_CSV_BYTES } from "@/lib/vocab";
+import { BackLink } from "../ui/BackLink";
+import { Button } from "../ui/Button";
+import { buttonClass } from "../ui/button-styles";
+import { ButtonLink } from "../ui/ButtonLink";
+import { Card as Panel } from "../ui/Card";
+import { cardClass } from "../ui/card-styles";
+import { fieldClass } from "../ui/field-styles";
+import { Notice } from "../ui/Notice";
 import { CardForm } from "./CardForm";
 import { CardItem } from "./CardItem";
 
-const button =
-  "rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:border-indigo-400 dark:border-zinc-700";
+const button = buttonClass({ size: "sm" });
 
 export function DeckView({ deckId }: { deckId: number }) {
   const router = useRouter();
@@ -108,11 +115,9 @@ export function DeckView({ deckId }: { deckId: number }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href="/vocab" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
-        ← Các bộ thẻ
-      </Link>
-      {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
-      {!deck && !error && <p className="text-zinc-500">Đang tải…</p>}
+      <BackLink href="/vocab">Các bộ thẻ</BackLink>
+      {error && <Notice>{error}</Notice>}
+      {!deck && !error && <p className="text-ink-muted">Đang tải…</p>}
 
       {deck && (
         <>
@@ -129,12 +134,14 @@ export function DeckView({ deckId }: { deckId: number }) {
               />
             ) : (
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h1 className="text-2xl font-semibold tracking-tight">{deck.name}</h1>
-                <button type="button" onClick={() => setRenaming(true)} className="text-sm text-zinc-500 hover:underline">
+                <h1 className="text-3xl font-semibold tracking-tight">{deck.name}</h1>
+                <Button variant="ghost" size="xs" onClick={() => setRenaming(true)}>
                   Sửa
-                </button>
-                <p className="w-full text-sm text-zinc-500">
-                  {deck.cardCount} thẻ · {deck.dueCount} cần ôn · {deck.newCount} mới
+                </Button>
+                <p className="w-full text-sm text-ink-muted">
+                  {deck.cardCount} thẻ ·{" "}
+                  <span className={deck.dueCount > 0 ? "font-semibold text-accent-strong" : undefined}>{deck.dueCount} cần ôn</span> ·{" "}
+                  <span className={deck.newCount > 0 ? "font-semibold text-success-strong" : undefined}>{deck.newCount} mới</span>
                   {deck.trackTitle && (
                     <>
                       {" · bài "}
@@ -148,12 +155,9 @@ export function DeckView({ deckId }: { deckId: number }) {
             )}
             <div className="flex flex-wrap gap-2">
               {deck.dueCount + deck.newCount > 0 && (
-                <Link
-                  href={`/vocab/${deckId}/review`}
-                  className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
-                >
+                <ButtonLink href={`/vocab/${deckId}/review`} variant="primary" size="sm">
                   Ôn bộ này
-                </Link>
+                </ButtonLink>
               )}
               <label className={`${button} cursor-pointer`}>
                 Nhập CSV
@@ -164,16 +168,16 @@ export function DeckView({ deckId }: { deckId: number }) {
                   Xuất CSV
                 </a>
               )}
-              <button type="button" onClick={removeDeck} className={`${button} text-red-600 dark:text-red-400`}>
+              <Button variant="danger" size="sm" onClick={removeDeck}>
                 Xóa bộ thẻ
-              </button>
+              </Button>
             </div>
-            {message && <p className="text-sm text-zinc-600 dark:text-zinc-400">{message}</p>}
+            {message && <Notice tone="accent">{message}</Notice>}
           </header>
 
           <details
             open={cards.length === 0}
-            className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+            className={cardClass()}
           >
             <summary className="cursor-pointer text-sm font-semibold">+ Thêm thẻ</summary>
             <div className="mt-3">
@@ -197,10 +201,11 @@ export function DeckView({ deckId }: { deckId: number }) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Tìm từ hoặc nghĩa…"
-                  className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
+                  className={fieldClass}
                 />
               )}
-              <ul className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+              <Panel as="div" padding="none" className="overflow-hidden">
+              <ul className="divide-y divide-line">
                 {shown.map((card) => (
                   <CardItem
                     key={card.id}
@@ -212,8 +217,9 @@ export function DeckView({ deckId }: { deckId: number }) {
                     onDelete={remove}
                   />
                 ))}
-                {shown.length === 0 && <li className="px-4 py-3 text-sm text-zinc-500">Không có thẻ nào khớp.</li>}
+                {shown.length === 0 && <li className="px-4 py-3 text-sm text-ink-muted">Không có thẻ nào khớp.</li>}
               </ul>
+              </Panel>
             </section>
           )}
         </>
@@ -257,13 +263,13 @@ function DeckSettings({
           maxLength={100}
           autoFocus
           aria-label="Tên bộ thẻ"
-          className="min-w-48 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-lg font-semibold outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
+          className={`min-w-48 flex-1 ${fieldClass} text-lg font-semibold`}
         />
         <select
           value={trackId}
           onChange={(e) => setTrackId(e.target.value)}
           aria-label="Gắn với bài nghe"
-          className="max-w-60 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+          className={`max-w-60 ${fieldClass}`}
         >
           <option value="">Không gắn bài nghe</option>
           {tracks.map((t) => (
@@ -272,14 +278,14 @@ function DeckSettings({
             </option>
           ))}
         </select>
-        <button type="button" onClick={save} className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm text-white hover:bg-indigo-500">
+        <Button variant="primary" onClick={save}>
           Lưu
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
           Hủy
-        </button>
+        </Button>
       </div>
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-sm text-danger-strong">{error}</p>}
     </div>
   );
 }

@@ -120,11 +120,11 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
     <div className="flex flex-col gap-4">
       <audio ref={audioRef} src={src} preload="auto" />
 
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-control border border-line bg-surface/95 px-4 py-3 shadow-soft backdrop-blur">
         <button
           type="button"
           onClick={actions.togglePlay}
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-white"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-on-accent shadow-soft"
           aria-label={playing ? "Dừng" : "Phát"}
         >
           {playing ? "❚❚" : "▶"}
@@ -138,26 +138,26 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
               key={r}
               type="button"
               onClick={() => actions.setRate(r)}
-              className={`rounded-lg border px-2 py-0.5 text-sm ${rate === r ? "border-indigo-600 bg-indigo-600 text-white" : "border-zinc-300 dark:border-zinc-700"}`}
+              className={`rounded-control border px-2 py-0.5 text-sm ${rate === r ? "border-accent bg-accent text-on-accent shadow-soft" : "border-line-strong/60"}`}
             >
               {formatRate(r)}
             </button>
           ))}
         </span>
-        <span className="ml-auto text-sm text-zinc-500">
+        <span className="ml-auto text-sm text-ink-muted">
           Đã khớp {synced}/{lines.length} câu
         </span>
         <button
           type="button"
           onClick={mark}
-          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white"
+          className="rounded-control bg-success px-3 py-1.5 text-sm font-semibold text-on-success shadow-soft lift"
           title="Phím Enter"
         >
           Câu này bắt đầu (Enter)
         </button>
       </div>
 
-      <details className="text-sm text-zinc-600 dark:text-zinc-400">
+      <details className="text-sm text-ink-muted">
         <summary className="cursor-pointer">Cách khớp thời gian và phím tắt</summary>
         <p className="mt-2">
           Bấm phát, mỗi khi nghe câu được tô xanh bắt đầu thì bấm <b>Enter</b>. Nghe chậm 0.75x nếu cần; lỡ tay thì
@@ -172,7 +172,7 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
         </ul>
       </details>
 
-      <ol ref={listRef} className="flex flex-col rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <ol ref={listRef} className="flex flex-col rounded-control border border-line bg-surface">
         {lines.map((line, i) => (
           <li
             key={i}
@@ -180,20 +180,20 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
             onClick={() => setCursor(i)}
             className={`flex cursor-pointer items-start gap-3 border-l-4 px-3 py-2 text-sm ${
               i === cursor
-                ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
+                ? "border-success bg-success-soft"
                 : i === playingLine
-                  ? "border-indigo-400 bg-indigo-50/60 dark:bg-indigo-950/30"
+                  ? "border-accent bg-accent-soft/60"
                   : "border-transparent"
             }`}
           >
             <span className="flex w-36 shrink-0 items-center gap-1 font-mono text-xs">
-              <button type="button" title={`Sớm ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, -SYNC_NUDGE_SEC))} className="rounded px-1 hover:bg-zinc-200 dark:hover:bg-zinc-700">
+              <button type="button" title={`Sớm ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, -SYNC_NUDGE_SEC))} className="rounded px-1 hover:bg-sunken">
                 −
               </button>
-              <span className={`w-16 text-center ${line.startSec === null ? "text-zinc-400" : ""}`}>
+              <span className={`w-16 text-center ${line.startSec === null ? "text-ink-faint" : ""}`}>
                 {line.startSec !== null ? formatPreciseTime(line.startSec) : "—"}
               </span>
-              <button type="button" title={`Muộn ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, SYNC_NUDGE_SEC))} className="rounded px-1 hover:bg-zinc-200 dark:hover:bg-zinc-700">
+              <button type="button" title={`Muộn ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, SYNC_NUDGE_SEC))} className="rounded px-1 hover:bg-sunken">
                 +
               </button>
               <button
@@ -201,7 +201,7 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
                 title="Nghe câu này"
                 disabled={timed[i].startSec === null || timed[i].endSec === null}
                 onClick={(e) => (e.stopPropagation(), playLine(i))}
-                className="rounded px-1 hover:bg-zinc-200 disabled:opacity-30 dark:hover:bg-zinc-700"
+                className="rounded px-1 hover:bg-sunken disabled:opacity-30"
               >
                 ▶
               </button>
@@ -211,7 +211,7 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
               {line.text}
             </span>
             {line.startSec !== null && (
-              <button type="button" title="Bỏ mốc" onClick={(e) => (e.stopPropagation(), setStart(i, null))} className="text-xs text-zinc-400 hover:text-red-600">
+              <button type="button" title="Bỏ mốc" onClick={(e) => (e.stopPropagation(), setStart(i, null))} className="text-xs text-ink-faint hover:text-danger-strong">
                 ×
               </button>
             )}
@@ -220,7 +220,7 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
         <li
           data-line={lines.length}
           onClick={() => setCursor(lines.length)}
-          className={`border-l-4 px-3 py-2 text-xs text-zinc-500 ${cursor === lines.length ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40" : "border-transparent"}`}
+          className={`border-l-4 px-3 py-2 text-xs text-ink-muted ${cursor === lines.length ? "border-success bg-success-soft" : "border-transparent"}`}
         >
           Hết bài — Enter ở đây đánh dấu chỗ câu cuối kết thúc
           {lines.at(-1)?.endSec != null && ` (${formatPreciseTime(lines.at(-1)!.endSec!)})`}

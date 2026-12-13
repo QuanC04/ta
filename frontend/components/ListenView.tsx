@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, audioSrc, getTrack, saveProgress, type Track } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { AudioPlayer, type PlaybackSnapshot } from "./AudioPlayer";
 import { PlaylistNav } from "./player/PlaylistNav";
+import { BackLink } from "./ui/BackLink";
+import { Badge } from "./ui/Badge";
+import { Notice } from "./ui/Notice";
 
 export function ListenView({ id }: { id: string }) {
   const trackId = Number(id);
@@ -43,36 +45,36 @@ export function ListenView({ id }: { id: string }) {
   );
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
-        ← Thư viện bài nghe
-      </Link>
+    <div className="flex flex-col gap-5">
+      <BackLink href="/">Thư viện bài nghe</BackLink>
 
-      {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+      {error && <Notice>{error}</Notice>}
 
-      {!error && !track && <p className="text-zinc-500">Đang tải bài nghe…</p>}
+      {!error && !track && <p className="text-ink-muted">Đang tải bài nghe…</p>}
 
       {track && (
-        <article className="flex flex-col gap-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <header>
-            <h1 className="text-2xl font-semibold tracking-tight">{track.title}</h1>
-            <p className="mt-1 text-sm text-zinc-500">
-              {track.originalName} · {formatBytes(track.sizeBytes)}
-              {saveError && <span className="ml-2 text-amber-600">· chưa lưu được tiến độ</span>}
-            </p>
-          </header>
-          <PlaylistNav track={track} />
-          <AudioPlayer
-            key={track.id}
-            trackId={track.id}
-            trackTitle={track.title}
-            src={audioSrc(track)}
-            initialPosition={track.positionSec}
-            initialRate={track.playbackRate}
-            onDuration={onDuration}
-            onSave={onSave}
-          />
-        </article>
+        <AudioPlayer
+          key={track.id}
+          trackId={track.id}
+          trackTitle={track.title}
+          src={audioSrc(track)}
+          initialPosition={track.positionSec}
+          initialRate={track.playbackRate}
+          onDuration={onDuration}
+          onSave={onSave}
+          header={
+            <>
+              <header>
+                <h1 className="text-3xl font-semibold tracking-tight">{track.title}</h1>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+                  {track.originalName} · {formatBytes(track.sizeBytes)}
+                  {saveError && <Badge tone="honey">chưa lưu được tiến độ</Badge>}
+                </p>
+              </header>
+              <PlaylistNav track={track} />
+            </>
+          }
+        />
       )}
     </div>
   );

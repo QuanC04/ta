@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { type Folder, listFolders, listTracks, type Track } from "@/lib/api";
 import { playlistOf } from "@/lib/sort";
+import { Badge } from "../ui/Badge";
+import { buttonClass } from "../ui/button-styles";
 
 /** Folder name plus previous / next track of the same folder, in title order. */
 export function PlaylistNav({ track }: { track: Track }) {
@@ -32,21 +34,21 @@ export function PlaylistNav({ track }: { track: Track }) {
   return (
     <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       {folder && (
-        <span className="text-zinc-500">
-          Thư mục: <span className="font-medium text-zinc-700 dark:text-zinc-300">{folder.name}</span>
-          {folder.level && <span className="ml-1 rounded bg-amber-100 px-1 text-xs text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">{folder.level}</span>}
-          {index >= 0 && <span className="ml-2 tabular-nums">· bài {index + 1}/{siblings.length}</span>}
+        <span className="flex flex-wrap items-center gap-1.5 text-ink-muted">
+          Thư mục: <span className="font-semibold text-ink">{folder.name}</span>
+          {folder.level && <Badge tone="honey">{folder.level}</Badge>}
+          {index >= 0 && <span className="tabular-nums">· bài {index + 1}/{siblings.length}</span>}
         </span>
       )}
       <span className="ml-auto flex gap-2">
         {prev && (
-          <Link href={`/listen/${prev.id}`} className="max-w-56 truncate rounded-lg border border-zinc-200 px-2.5 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800" title={prev.title}>
-            ← {prev.title}
+          <Link href={`/listen/${prev.id}`} className={buttonClass({ size: "sm", pill: true, className: "max-w-56" })} title={prev.title}>
+            <span className="truncate">← {prev.title}</span>
           </Link>
         )}
         {next && (
-          <Link href={`/listen/${next.id}`} className="max-w-56 truncate rounded-lg border border-zinc-200 px-2.5 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800" title={next.title}>
-            {next.title} →
+          <Link href={`/listen/${next.id}`} className={buttonClass({ size: "sm", pill: true, className: "max-w-56" })} title={next.title}>
+            <span className="truncate">{next.title} →</span>
           </Link>
         )}
       </span>

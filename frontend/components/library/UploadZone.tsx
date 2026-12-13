@@ -59,15 +59,13 @@ export function UploadZone({ targetLabel, upload }: UploadZoneProps) {
         role="button"
         tabIndex={0}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
-          dragging
-            ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
-            : "border-zinc-300 hover:border-indigo-400 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-card border-2 border-dashed px-6 py-8 text-center ${
+          dragging ? "border-accent bg-accent-soft" : "border-line-strong/60 bg-surface/60 hover:bg-surface"
         }`}
       >
-        <p className="font-medium">Kéo thả file MP3 vào đây</p>
-        <p className="text-sm text-zinc-500">
-          hoặc bấm để chọn file · lưu vào <span className="font-medium text-zinc-700 dark:text-zinc-300">{targetLabel}</span>
+        <p className="font-semibold">Kéo thả file MP3 vào đây</p>
+        <p className="text-sm text-ink-muted">
+          hoặc bấm để chọn file · lưu vào <span className="font-semibold text-ink">{targetLabel}</span>
         </p>
         <input
           ref={inputRef}
@@ -85,26 +83,26 @@ export function UploadZone({ targetLabel, upload }: UploadZoneProps) {
       {uploads.length > 0 && (
         <ul className="flex flex-col gap-2">
           {uploads.map((u) => (
-            <li key={u.name} className="rounded-xl border border-zinc-200 px-4 py-3 text-sm dark:border-zinc-800">
+            <li key={u.name} className="rounded-control border border-line bg-surface px-4 py-3 text-sm shadow-soft">
               <div className="flex justify-between gap-4">
                 <span className="truncate">{u.name}</span>
                 {u.error ? (
                   <button
                     type="button"
-                    className="shrink-0 text-zinc-500 hover:underline"
+                    className="shrink-0 text-ink-muted hover:underline"
                     onClick={() => setUploads((list) => list.filter((item) => item !== u))}
                   >
                     Đóng
                   </button>
                 ) : (
-                  <span className="shrink-0 tabular-nums text-zinc-500">{Math.round(u.progress * 100)}%</span>
+                  <span className="shrink-0 font-semibold tabular-nums text-accent-strong">{Math.round(u.progress * 100)}%</span>
                 )}
               </div>
               {u.error ? (
-                <p className="mt-1 text-red-600 dark:text-red-400">{u.error}</p>
+                <p className="mt-1 text-danger-strong">{u.error}</p>
               ) : (
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                  <div className="h-full bg-indigo-600" style={{ width: `${u.progress * 100}%` }} />
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken shadow-well">
+                  <div className="h-full rounded-full bg-accent" style={{ width: `${u.progress * 100}%` }} />
                 </div>
               )}
             </li>

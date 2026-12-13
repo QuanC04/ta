@@ -1,10 +1,11 @@
 /** Word-by-word comparison of what the learner typed with the transcript line. */
 
+/** `index` is the word's place in the line (as listed by `expectedWords`). */
 export type WordResult =
-  | { kind: "ok"; word: string }
+  | { kind: "ok"; word: string; index: number }
   /** typed `typed` where the text says `word` */
-  | { kind: "wrong"; word: string; typed: string }
-  | { kind: "missing"; word: string }
+  | { kind: "wrong"; word: string; typed: string; index: number }
+  | { kind: "missing"; word: string; index: number }
   | { kind: "extra"; typed: string };
 
 export interface DictationResult {
@@ -49,23 +50,38 @@ export function compareDictation(expected: string, typed: string): DictationResu
   let j = 0;
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i].key === b[j].key) {
-      result.push({ kind: "ok", word: a[i].shown });
+      result.push({ kind: "ok", word: a[i].shown, index: i });
       i++;
       j++;
     } else if (i < a.length && j < b.length && lcs[i + 1][j + 1] === lcs[i][j]) {
       // Skipping one word on each side loses nothing: treat it as a misspelling.
-      result.push({ kind: "wrong", word: a[i].shown, typed: b[j].shown });
+      result.push({ kind: "wrong", word: a[i].shown, typed: b[j].shown, index: i });
       i++;
       j++;
     } else if (j < b.length && (i === a.length || lcs[i][j + 1] >= lcs[i + 1][j])) {
       result.push({ kind: "extra", typed: b[j].shown });
       j++;
     } else {
-      result.push({ kind: "missing", word: a[i].shown });
+      result.push({ kind: "missing", word: a[i].shown, index: i });
       i++;
     }
   }
 
   const correct = result.filter((w) => w.kind === "ok").length;
   return { words: result, correct, total: a.length, score: a.length ? Math.round((correct / a.length) * 100) : 0 };
+}
+
+/** The words of a line as shown (with punctuation), in the order `compareDictation` counts them. */
+export function expectedWords(text: string): string[] {
+  return words(text).map((w) => w.shown);
+}
+
+/** "I'd" → "*'*", "room." → "****.": letters and digits hidden, punctuation kept. */
+export function maskWord(word: string): string {
+  return word.replace(/[A-Za-z0-9\u00C0-\u024F]/g, "*");
+}
+
+/** Every word typed right, nothing extra. */
+export function isPerfect(result: DictationResult): boolean {
+  return result.total > 0 && result.correct === result.total && result.words.every((w) => w.kind === "ok");
 }

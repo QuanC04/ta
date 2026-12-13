@@ -72,6 +72,24 @@ Trình duyệt ──► frontend (Next.js 16, cổng 3001)
 
 Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động. **Sau khi kéo code có migration mới, khởi động lại backend.**
 
+### Giao diện (frontend)
+- Phong cách: nền kem/giấy ấm, chữ nâu, card bo tròn với bóng mềm, lớp vân giấy rất nhẹ; chế độ tối nâu cacao theo cài đặt máy (`prefers-color-scheme`). Font: Fraunces (tiêu đề), Nunito (nội dung), Geist Mono (giờ, phím).
+- **Mọi màu, bo góc, bóng, thời lượng chuyển động là token** trong `frontend/app/globals.css` (`:root` + bản tối); component chỉ dùng utility theo tên nghĩa (`bg-surface`, `text-ink-muted`, `bg-accent`, `rounded-card`, `shadow-soft`…), không dùng màu Tailwind mặc định hay `dark:`. Dạng sóng (canvas) đọc màu `--wave-*` qua `hooks/useThemeColors.ts`.
+- Phần dùng chung ở `frontend/components/ui/`: `Card`, `Button`/`ButtonLink`, `Chip`, `SegmentedControl`, `Badge`, `Kbd`, `Notice`, `Page`, `BackLink`, class ô nhập (`field-styles.ts`), link (`link-styles.ts`).
+- **Thanh tab** ở đầu mọi trang (`frontend/components/nav/`): **Nghe** (`/`, cả `/listen/*` và `/folders/*`) · **Từ vựng** (`/vocab/*`) · **Thống kê** (`/stats`). Tab đang mở lấy từ đoạn đầu của đường dẫn (`useSelectedLayoutSegment`, bọc `Suspense` vì dự án bật `cacheComponents`). Tab Từ vựng có số màu đào = thẻ cần ôn + thẻ mới hôm nay (đọc lại mỗi lần đổi trang). Thanh tab không dính khi cuộn, vì trang lời thoại đã có thanh `sticky` riêng.
+- **Quy ước màu — nền trung tính, màu chỉ để báo hiệu**, mỗi màu một nghĩa:
+
+| Màu | Nghĩa | Ví dụ |
+|---|---|---|
+| Đào (`accent`) | đang diễn ra / hành động chính | nút Phát, câu đang phát, thanh tiến độ, "Ôn tập hôm nay", nút chính, "Được" |
+| Xanh lá dịu (`success`) | đã xong / tốt | chuỗi ngày, "Có lời thoại", từ nghe chép đúng, "Dễ", ôn xong |
+| Mật ong (`honey`) | chú ý / đang lặp | đoạn A-B đang lặp, đang tắt tiếng, lời thoại chưa khớp đủ, "Khó", nhắc giữ chuỗi |
+| Đất nung (`danger`) | lỗi / xóa | thông báo lỗi, nút xóa khi trỏ chuột, từ sai khi nghe chép, "Quên" |
+| Hồng mận (`mark`) | bookmark | dấu trên thanh tiến độ / dạng sóng, bookmark đang nghe |
+
+  Link thường màu nâu đậm có gạch chân (không dùng màu đào). Chữ đạt WCAG AA ở cả hai chế độ; vòng focus 3px rõ.
+- Chuyển động chỉ dùng `transform`/`opacity` và đọc thời lượng từ token; khi máy bật giảm chuyển động (`prefers-reduced-motion`) mọi hiệu ứng nâng/trượt tắt, chỉ còn hiện/mờ dần để vẫn thấy thông tin.
+
 ## 3. Cài đặt & chạy
 
 1. Tạo database trong MySQL 8 (một lần):
@@ -158,7 +176,16 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 | E | Đọc câu ví dụ |
 | C | Nghe câu gốc trong bài nghe (thẻ lưu khi đang nghe) |
 
-**Nghe chép**: Enter = kiểm tra (bấm lần nữa để sang câu sau), Shift + Enter = nghe lại câu; Ctrl vẫn lùi 2 giây khi đang gõ.
+**Ô nghe chép** (tab "Nghe chép" trên trang nghe, khi đang gõ trong ô):
+
+| Phím | Chức năng |
+|---|---|
+| Enter | Kiểm tra câu; bấm lần nữa để sang câu sau (câu đã đúng hết thì sang luôn) |
+| Shift + Enter | Nghe lại câu |
+| Tab | Gợi ý 1 từ tiếp theo (Shift + Tab vẫn rời khỏi ô gõ) |
+| Ctrl (nhấn rồi thả) | Lùi 2 giây |
+
+Danh sách phím này nằm ở `DICTATION_SHORTCUTS` (`frontend/lib/shortcuts.ts`), thời gian chờ trước khi tự sang câu là `DICTATION_AUTO_NEXT_MS` (0.9 giây).
 
 Ghi chú:
 - Ctrl chỉ kích hoạt khi **thả** phím mà không bấm phím/chuột nào khác trong lúc giữ, nên Ctrl+C, Ctrl+V, Ctrl+R, Ctrl+click, Ctrl+lăn chuột vẫn hoạt động bình thường.
@@ -212,6 +239,15 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
 - [x] Tô sáng câu đang phát, bấm câu để nhảy tới
 - [x] Chế độ tự dừng sau mỗi câu (phím T), nghe lại câu (phím P)
 - [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl vẫn lùi 2s khi đang gõ), so sánh và chấm điểm, đánh dấu từ sai / thiếu
+- [x] Nghe chép kiểu dailydictation.com:
+  - Câu hiện dạng `*** ****` (mỗi từ một ô, giữ dấu câu); từ gõ đúng lộ ra ngay khi gõ.
+  - **Tab** mở 1 từ tiếp theo (màu mật ong, đếm số gợi ý).
+  - Gõ đúng hết thì báo "Chính xác!" và tự sang câu sau (tắt được); "Câu sau →" là nút bỏ qua; câu cuối báo điểm trung bình cả bài.
+- [x] **Tách câu vừa để nghe chép** (`splitForDictation` trong `frontend/lib/transcript.ts`), áp dụng khi nhập PDF, dán chữ, `.txt` (`.srt`/`.vtt` giữ nguyên dòng):
+  - Mỗi câu một dòng, kể cả trong cùng một lượt nói (tên người nói giữ ở mọi mảnh, trang nghe chỉ hiện tên ở dòng đầu mỗi lượt).
+  - Câu dưới 3 từ ("Yes.", "Thanks.") gộp vào câu sau; câu trên 20 từ cắt tại dấu `,` `;` `:` `—` gần giữa nhất, mỗi nửa ít nhất 5 từ.
+  - Lời thoại đã lưu: nút **"Tách câu"** ở trang lời thoại tách mọi dòng dài; mảnh đầu giữ mốc bắt đầu, các mảnh sau cần khớp thời gian lại.
+- [x] **Nhập PDF ngay ở trang lời thoại của từng bài** (nút "Nhập từ PDF", không cần bài nằm trong thư mục): PDF có nhiều tiêu đề `CD1 Track N` thì chọn đoạn (đoạn trùng "Nhãn trong sách" được chọn sẵn, phần trước tiêu đề đầu tiên bị bỏ); ô nhãn trống thì điền nhãn của đoạn.
 
 Thư viện mới cần thêm (đã được người dùng đồng ý): `pdfjs-dist`, `tesseract.js` (frontend).
 Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PDF mẫu 7 trang đọc xong trong ~25 giây); tài nguyên OCR nằm sẵn trong `public/vendor/` nên không tải từ mạng.
@@ -235,8 +271,11 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 
 ## 7. Trạng thái hiện tại
 - **Đã xong**: Giai đoạn 1–5 (phần Nghe và phần Từ vựng), đã chạy thử trên trình duyệt với MySQL thật (riêng ghi âm shadowing và tiếng đọc text-to-speech chưa nghe thử được trong trình duyệt của app). Backend: 59 unit test, 13 e2e test đều đạt (2 e2e cần MySQL được bỏ qua khi chạy test). Frontend: lint + build đạt.
-- **Đang chờ**: chưa commit code Giai đoạn 1–5 (chờ người dùng yêu cầu).
-- **Tiếp theo**: hết lộ trình hiện tại. Whisper vẫn là tùy chọn, chưa làm; các kỹ năng Nói/Đọc/Viết/Ngữ pháp chỉ làm khi người dùng yêu cầu.
+- **Giao diện "dịu mắt"** (nhánh `feature/cozy-ui`): xong 4 bước (token + thành phần dùng chung, trang nghe, trang chủ / thống kê / từ vựng / ôn tập, rà chế độ tối và màn hẹp). Lint + build đạt, đã xem trên trình duyệt ở chế độ sáng, tối và màn 375px; giảm chuyển động mới kiểm tra bằng cách đọc CSS (trình duyệt của app không giả lập được). Chưa commit.
+- **Thanh tab Nghe · Từ vựng · Thống kê**: xong (cùng nhánh `feature/cozy-ui`). Trang chủ bỏ tiêu đề lớn và card Từ vựng. Lint + build đạt, đã xem trên trình duyệt (sáng, tối, 375px). Chưa commit.
+- **Nghe chép kiểu dailydictation.com**: xong (cùng nhánh `feature/cozy-ui`, chỉ frontend, không đổi API/DB). Lint + tsc + build đạt; hàm tách câu/che chữ/chấm kiểm bằng script node; đã chạy thử trên bản build với dữ liệu giả (không ghi vào backend). Chưa commit.
+- **Đang chờ**: chưa commit code Giai đoạn 1–5 và phần giao diện (chờ người dùng yêu cầu).
+- **Tiếp theo**: người dùng thử Nghe chép với bài thật (lời thoại cũ bấm "Tách câu" rồi khớp lại thời gian cho các câu mới). Whisper vẫn là tùy chọn, chưa làm; các kỹ năng Nói/Đọc/Viết/Ngữ pháp chỉ làm khi người dùng yêu cầu.
 
 ## 8. Nhật ký
 - 2026-12-13: Khởi tạo tài liệu; bỏ `frontend/.git` lồng bên trong để `frontend/` được theo dõi như thư mục thường trong repo gốc; hoàn thành Giai đoạn 1 phần Nghe.
@@ -249,3 +288,6 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-13: Code Giai đoạn 5 – Từ vựng. Backend: module `vocab` (bộ thẻ, thẻ, ôn tập SM-2, nhập/xuất CSV), migration `vocab_decks_cards_reviews`. Frontend: trang `/vocab` (bộ thẻ), `/vocab/:id` (thẻ: thêm/sửa/xóa, tìm, nhập/xuất CSV), `/vocab/review` (ôn tập, phím Space/1–4/S/E/C), phím V trên trang nghe để lưu từ kèm câu gốc, huy hiệu "Từ vựng" trên trang chủ. Test bắt được lỗi: hàm lịch ôn trả cả hàng thẻ làm UPDATE ghi lại mọi cột — đã sửa để chỉ trả 4 trường lịch.
 - 2026-12-13: Chạy thử Giai đoạn 5: lưu từ bằng V (lấy đúng chữ bôi đen, câu và mốc 0:04–0:09, tự tạo bộ thẻ của bài), nhập CSV tiêu đề tiếng Việt (3 thẻ, giữ ô có dấu phẩy), ôn 4 thẻ bằng phím (thẻ Quên quay lại cuối buổi, lịch lưu đúng), trùng từ báo lỗi, sửa/xóa thẻ, nghe câu gốc tự dừng. Lưu ý: dev server Next đang chạy từ trước không nhận class Tailwind của file mới tạo (giao diện trang mới bị vỡ cho tới khi khởi động lại `npm run dev`); bản build có đủ CSS. Phiên âm IPA chuyển sang font thường vì font mono thiếu ký tự IPA.
 - 2026-12-13: Thêm script chạy backend thường trực (`backend/scripts/`: update, start, stop-server, install-autostart) qua Task Scheduler, build riêng vào `dist-prod/`; đã thử chạy ở cổng phụ và tự khởi động lại khi backend bị dừng. Thêm địa chỉ frontend Vercel vào `CORS_ORIGIN`.
+- 2026-12-13: Làm lại giao diện frontend kiểu ấm, dịu mắt (nhánh `feature/cozy-ui`), chỉ đổi giao diện, không đổi logic/API/phím tắt. Token màu/bo góc/bóng/chuyển động trong `globals.css` (sáng + tối nâu cacao), bỏ toàn bộ màu Tailwind mặc định và `dark:`; thành phần dùng chung `components/ui/`; font Fraunces + Nunito. Làm nổi chỗ quan trọng theo quy ước màu (mục 2): nút Phát tròn màu đào, câu đang phát có nền + vạch đào, A-B đang lặp màu mật ong, bookmark hồng mận, tốc độ khác 1x có nhãn. Trang chủ có 3 card tóm tắt (Đang nghe dở + nút Nghe tiếp, Hôm nay + chuỗi ngày, Từ vựng cần ôn) thay hai huy hiệu cũ; `/stats` ô số nổi + cột hôm nay đậm; `/vocab` card "Ôn tập hôm nay"; ôn tập: từ lớn, nghĩa hiện dần, từ trong câu ví dụ tô nền, 4 nút theo màu. Dạng sóng chỉ đổi màu theo token, cách vẽ giữ nguyên. Lưu ý khi thử: giả `window.fetch` trong trang phải xử lý cả `URL` object (router Next gọi fetch bằng `URL`), nếu không mỗi lần chuyển trang thành tải lại toàn trang.
+- 2026-12-13: Thêm thanh tab Nghe · Từ vựng · Thống kê ở đầu mọi trang (`components/nav/`), tab Từ vựng có số thẻ chờ ôn; trang chủ bỏ tiêu đề lớn "Luyện nghe tiếng Anh" và card Từ vựng (việc nhắc ôn chuyển lên tab và card "Ôn tập hôm nay" ở `/vocab`); bỏ link "← Thư viện bài nghe" thừa ở `/vocab`, `/stats`. Lưu ý: dev server cổng 3001 chạy lâu ngày có lúc không sinh CSS cho class Tailwind mới (kể cả trong file đã có) dù bản build có đủ — khởi động lại `npm run dev` nếu giao diện thiếu khoảng cách/kiểu.
+- 2026-12-13: Nâng cấp Nghe chép cho giống dailydictation.com (chỉ frontend). Câu che dạng `*** ****`, từ gõ đúng lộ ra ngay, Tab gợi ý 1 từ, tự sang câu khi đúng hết (tắt được), câu cuối báo điểm trung bình (`components/player/dictation/`). Tách lời thoại thành câu ngắn vừa nghe chép (`splitForDictation`) khi nhập chữ, nút "Tách câu" cho lời thoại đã lưu. Nút "Nhập từ PDF" ngay ở trang lời thoại của từng bài, có chọn đoạn theo tiêu đề (`TrackPdfImport`). Thử trên bản build cổng 3002 với `window.fetch` giả và một PDF chữ tự tạo (không bấm Lưu).

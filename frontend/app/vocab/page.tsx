@@ -1,9 +1,10 @@
 import { DeckList } from "@/components/vocab/DeckList";
+import { Page } from "@/components/ui/Page";
 
 export default function VocabPage() {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
+    <Page width="default">
       <DeckList />
-    </main>
+    </Page>
   );
 }

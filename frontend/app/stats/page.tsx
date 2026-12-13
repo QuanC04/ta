@@ -1,9 +1,10 @@
 import { StatsView } from "@/components/stats/StatsView";
+import { Page } from "@/components/ui/Page";
 
 export default function StatsPage() {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6">
+    <Page width="default">
       <StatsView />
-    </main>
+    </Page>
   );
 }

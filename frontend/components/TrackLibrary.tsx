@@ -17,6 +17,8 @@ import {
   uploadTrack,
 } from "@/lib/api";
 import { byTitle } from "@/lib/sort";
+import { Card } from "./ui/Card";
+import { Notice } from "./ui/Notice";
 import { FolderBar, type FolderFilter } from "./library/FolderBar";
 import { TrackRow } from "./library/TrackRow";
 import { UploadZone } from "./library/UploadZone";
@@ -111,21 +113,22 @@ export function TrackLibrary() {
 
       <section>
         {loadError && (
-          <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+          <Notice>
             {loadError}{" "}
-            <button type="button" className="font-medium underline" onClick={() => void reload()}>
+            <button type="button" className="font-semibold underline" onClick={() => void reload()}>
               Thử lại
             </button>
-          </div>
+          </Notice>
         )}
-        {!loadError && shown === null && <p className="text-zinc-500">Đang tải…</p>}
+        {!loadError && shown === null && <p className="text-ink-muted">Đang tải…</p>}
         {shown?.length === 0 && (
-          <p className="text-zinc-500">
+          <p className="text-ink-muted">
             {filter === "all" ? "Chưa có bài nào. Hãy tải lên file MP3 đầu tiên." : "Thư mục này chưa có bài nào."}
           </p>
         )}
         {shown && shown.length > 0 && (
-          <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+          <Card as="div" padding="none" className="overflow-hidden">
+          <ul className="divide-y divide-line">
             {shown.map((t) => (
               <TrackRow
                 key={t.id}
@@ -141,6 +144,7 @@ export function TrackLibrary() {
               />
             ))}
           </ul>
+          </Card>
         )}
       </section>
     </div>

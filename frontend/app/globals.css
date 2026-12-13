@@ -1,38 +1,326 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens: warm minimalism with soft clay surfaces.
+ * Raw values live on :root (light) and in the dark media query; @theme maps them to
+ * semantic utilities (bg-surface, text-ink, shadow-soft…), so components never need dark:.
+ *
+ * Colour carries meaning, the rest stays neutral:
+ *   accent (peach)  happening now / main action   success (sage)  done / good
+ *   honey           attention / looping           danger (clay)   error / delete
+ *   mark (berry)    bookmarks
+ */
 :root {
-  --background: #fafafa;
-  --foreground: #18181b;
-}
+  color-scheme: light;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --canvas: #f6efe4;
+  --surface: #fdf8f1;
+  --sunken: #efe5d6;
+  --line: #e4d6c3;
+  --line-strong: #937a64;
+  --ink: #3b2a20;
+  --ink-muted: #6b5444;
+  --ink-faint: #8f7765;
+
+  --accent: #f2a98a;
+  --accent-strong: #a34922;
+  --accent-soft: #fbe3d6;
+  --on-accent: #4a2414;
+
+  --success: #8fb48a;
+  --success-strong: #467141;
+  --success-soft: #e3eedd;
+  --success-ink: #2f4a2c;
+  --on-success: #1f331d;
+
+  --honey: #e9b85c;
+  --honey-strong: #8a5a12;
+  --honey-soft: #f8e8c4;
+  --honey-ink: #5c3d0a;
+  --on-honey: #4a3008;
+
+  --danger: #c8553d;
+  --danger-strong: #a83f2a;
+  --danger-soft: #f7ddd5;
+  --danger-ink: #6e2516;
+
+  --mark: #b4466a;
+  --mark-soft: #f5dde5;
+  --focus: #c0602f;
+
+  /* Soft clay elevation: a light rim on top, warm layered shadow below. */
+  --rim: rgb(255 255 255 / 0.75);
+  --shade: 110 72 44;
+  --elev-1:
+    inset 0 1px 0 0 var(--rim), 0 1px 2px rgb(var(--shade) / 0.06), 0 4px 12px -4px rgb(var(--shade) / 0.12),
+    0 14px 28px -16px rgb(var(--shade) / 0.18);
+  --elev-2:
+    inset 0 1px 0 0 var(--rim), 0 2px 4px rgb(var(--shade) / 0.08), 0 10px 22px -6px rgb(var(--shade) / 0.18),
+    0 22px 40px -18px rgb(var(--shade) / 0.24);
+  --elev-pressed: inset 0 2px 5px rgb(var(--shade) / 0.18), inset 0 -1px 0 0 var(--rim);
+  --elev-well: inset 0 1px 3px rgb(var(--shade) / 0.1), inset 0 -1px 0 0 var(--rim);
+  --elev-key: 0 1px 0 0 var(--line-strong);
+
+  /* Waveform canvas colours (plain values: the canvas reads them with getComputedStyle). */
+  --wave-played: #d9825c;
+  --wave-unplayed: #c9b8a4;
+  --wave-loop: rgba(233, 184, 92, 0.28);
+  --wave-loop-idle: rgba(147, 122, 100, 0.16);
+  --wave-loop-edge: #c99232;
+  --wave-bookmark: #b4466a;
+  --wave-playhead: #a34922;
+
+  /* Motion */
+  --duration-hover: 160ms;
+  --duration-press: 80ms;
+  --duration-highlight: 240ms;
+  --duration-fade: 280ms;
+  --duration-flash: 700ms;
+  --lift: -2px;
+  --flash-rise: 6px;
+  --flash-scale: 0.96;
+  --fade-rise: 4px;
+
+  /* Paper grain over the whole page */
+  --grain-opacity: 0.05;
+  --grain-blend: multiply;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #09090b;
-    --foreground: #f4f4f5;
+    color-scheme: dark;
+
+    --canvas: #2a1f1a;
+    --surface: #352820;
+    --sunken: #231a15;
+    --line: #4a392e;
+    --line-strong: #86705e;
+    --ink: #f3e7da;
+    --ink-muted: #c9b4a2;
+    --ink-faint: #a08b7a;
+
+    --accent: #f0a07f;
+    --accent-strong: #f4b496;
+    --accent-soft: #5a3426;
+    --on-accent: #2a140b;
+
+    --success: #8fbf8a;
+    --success-strong: #a9d1a3;
+    --success-soft: #2e3d2b;
+    --success-ink: #d6ead1;
+    --on-success: #16240f;
+
+    --honey: #e6b45a;
+    --honey-strong: #f0c97c;
+    --honey-soft: #463720;
+    --honey-ink: #f6e2b8;
+    --on-honey: #2a1d05;
+
+    --danger: #e07a62;
+    --danger-strong: #f0957f;
+    --danger-soft: #4a2620;
+    --danger-ink: #f8d3c9;
+
+    --mark: #e07c9c;
+    --mark-soft: #4a2633;
+    --focus: #f2a98a;
+
+    --rim: rgb(255 236 220 / 0.06);
+    --shade: 8 4 2;
+    --elev-1:
+      inset 0 1px 0 0 var(--rim), 0 1px 2px rgb(var(--shade) / 0.3), 0 6px 14px -4px rgb(var(--shade) / 0.35),
+      0 16px 30px -16px rgb(var(--shade) / 0.45);
+    --elev-2:
+      inset 0 1px 0 0 var(--rim), 0 2px 4px rgb(var(--shade) / 0.35), 0 12px 24px -6px rgb(var(--shade) / 0.45),
+      0 24px 44px -18px rgb(var(--shade) / 0.55);
+    --elev-pressed: inset 0 2px 6px rgb(var(--shade) / 0.5), inset 0 -1px 0 0 var(--rim);
+    --elev-well: inset 0 1px 3px rgb(var(--shade) / 0.45), inset 0 -1px 0 0 var(--rim);
+
+    --wave-played: #f0a07f;
+    --wave-unplayed: #6b574a;
+    --wave-loop: rgba(230, 180, 90, 0.22);
+    --wave-loop-idle: rgba(201, 180, 162, 0.12);
+    --wave-loop-edge: #e6b45a;
+    --wave-bookmark: #e07c9c;
+    --wave-playhead: #f4b496;
+
+    --grain-opacity: 0.06;
+    --grain-blend: screen;
   }
 }
 
-/* Seek feedback ("⟲ 2s") above the player */
-@keyframes fade {
+/* Less motion: nothing moves or slides; information (seek feedback, fades) still shows. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-hover: 0ms;
+    --duration-press: 0ms;
+    --duration-highlight: 0ms;
+    --lift: 0px;
+    --flash-rise: 0px;
+    --flash-scale: 1;
+    --fade-rise: 0px;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-success: var(--success);
+  --color-success-strong: var(--success-strong);
+  --color-success-soft: var(--success-soft);
+  --color-success-ink: var(--success-ink);
+  --color-on-success: var(--on-success);
+  --color-honey: var(--honey);
+  --color-honey-strong: var(--honey-strong);
+  --color-honey-soft: var(--honey-soft);
+  --color-honey-ink: var(--honey-ink);
+  --color-on-honey: var(--on-honey);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-mark: var(--mark);
+  --color-mark-soft: var(--mark-soft);
+  --color-focus: var(--focus);
+
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-heading--font-variation-settings: "SOFT" 100;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --radius-card: 24px;
+  --radius-control: 16px;
+
+  --shadow-soft: var(--elev-1);
+  --shadow-raised: var(--elev-2);
+  --shadow-pressed: var(--elev-pressed);
+  --shadow-well: var(--elev-well);
+  --shadow-key: var(--elev-key);
+
+  --ease-soft: cubic-bezier(0.22, 0.8, 0.36, 1);
+
+  --animate-seek-flash: seek-flash var(--duration-flash) var(--ease-soft) forwards;
+  --animate-fade-in: fade-in var(--duration-fade) var(--ease-soft) both;
+}
+
+@layer base {
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    accent-color: var(--accent-strong);
+  }
+
+  h1 {
+    font-family: var(--font-heading);
+    font-variation-settings: "SOFT" 100;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--ink);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--line-strong) 55%, transparent) transparent;
+  }
+}
+
+/* Paper grain: a tiny SVG noise tile over everything, never catching the mouse. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: var(--grain-blend);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.42 0 0 0 0 0.3 0 0 0 0 0.2 0 0 0 1.2 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/*
+ * Hover lift for cards and buttons: the deeper shadow is pre-drawn on ::after and only its
+ * opacity changes, so the animation stays on transform/opacity. Pressing sinks it in.
+ */
+@utility lift {
+  position: relative;
+  transition: transform var(--duration-hover) var(--ease-soft);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--elev-2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-hover) var(--ease-soft);
+  }
+
+  @media (hover: hover) {
+    &:not(:disabled):hover {
+      transform: translateY(var(--lift));
+    }
+    &:not(:disabled):hover::after {
+      opacity: 1;
+    }
+  }
+
+  &:not(:disabled):active {
+    transform: translateY(1px);
+    box-shadow: var(--elev-pressed);
+  }
+  &:not(:disabled):active::after {
+    opacity: 0;
+  }
+}
+
+/* Pressed-in look for a control that is on (or pressed by a key). */
+@utility pressed {
+  box-shadow: var(--elev-pressed);
+  transform: translateY(1px);
+}
+
+/* Seek feedback ("⟲ 2s"): rises a little and fades. */
+@keyframes seek-flash {
   0% {
     opacity: 0;
-    transform: translate(-50%, 4px);
+    transform: translateY(var(--flash-rise)) scale(var(--flash-scale));
   }
   15% {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateY(0) scale(1);
   }
   70% {
     opacity: 1;
   }
   100% {
     opacity: 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--fade-rise));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

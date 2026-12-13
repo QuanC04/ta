@@ -3,6 +3,8 @@
 import { type RefObject, useState } from "react";
 import { useRecorder } from "@/hooks/useRecorder";
 import { formatPreciseTime } from "@/lib/format";
+import { Button } from "../ui/Button";
+import { Notice } from "../ui/Notice";
 
 export interface ShadowSegment {
   start: number;
@@ -51,7 +53,7 @@ export function ShadowingPanel({ segment, audioRef, playRange, onPrev, onNext }:
 
   if (!segment) {
     return (
-      <p className="text-sm text-zinc-500">
+      <p className="text-sm text-ink-muted">
         Chọn một đoạn để luyện: khớp thời gian cho lời thoại (mỗi câu là một đoạn), hoặc đặt đoạn lặp A-B bằng phím A và B.
       </p>
     );
@@ -94,57 +96,61 @@ export function ShadowingPanel({ segment, audioRef, playRange, onPrev, onNext }:
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {onPrev && (
-          <button type="button" onClick={onPrev} className="rounded-lg border border-zinc-300 px-2 py-1 dark:border-zinc-700">
+          <Button size="sm" onClick={onPrev} aria-label="Đoạn trước">
             ←
-          </button>
+          </Button>
         )}
-        <span className="font-medium">{segment.title}</span>
-        <span className="font-mono text-xs text-zinc-500">
+        <span className="font-semibold">{segment.title}</span>
+        <span className="font-mono text-xs text-ink-muted">
           {formatPreciseTime(segment.start)} – {formatPreciseTime(segment.end)}
         </span>
         {onNext && (
-          <button type="button" onClick={onNext} className="rounded-lg border border-zinc-300 px-2 py-1 dark:border-zinc-700">
+          <Button size="sm" onClick={onNext} aria-label="Đoạn sau">
             →
-          </button>
+          </Button>
         )}
       </div>
       {segment.text && (
-        <p className="rounded-xl bg-zinc-100 p-3 leading-relaxed dark:bg-zinc-800">
+        <p className="rounded-control bg-sunken p-3 leading-relaxed shadow-well">
           {segment.speaker && <b className="mr-1">{segment.speaker}:</b>}
           {segment.text}
         </p>
       )}
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <button type="button" disabled={busy !== null} onClick={() => void listenThenRecord()} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-white disabled:opacity-40">
+        <Button variant="primary" disabled={busy !== null} onClick={() => void listenThenRecord()}>
           1. Nghe mẫu{autoRecord ? " rồi ghi âm" : ""}
-        </button>
+        </Button>
         {recorder.status === "recording" ? (
-          <button type="button" onClick={recorder.stop} className="animate-pulse rounded-lg bg-red-600 px-3 py-1.5 text-white">
+          <button
+            type="button"
+            onClick={recorder.stop}
+            className="min-h-10 animate-pulse rounded-control bg-danger-soft px-4 text-sm font-semibold text-danger-ink shadow-pressed"
+          >
             ■ Đang ghi… bấm để dừng
           </button>
         ) : (
-          <button type="button" disabled={busy !== null} onClick={() => void record()} className="rounded-lg border border-red-300 px-3 py-1.5 text-red-600 disabled:opacity-40 dark:border-red-800">
+          <Button disabled={busy !== null} onClick={() => void record()} className="text-danger-strong">
             ● 2. Ghi âm
-          </button>
+          </Button>
         )}
-        <button type="button" disabled={!take || busy !== null} onClick={() => take && void playUrl(take)} className="rounded-lg border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-zinc-700">
+        <Button disabled={!take || busy !== null} onClick={() => take && void playUrl(take)}>
           3. Nghe giọng mình
-        </button>
-        <button type="button" disabled={!take || busy !== null} onClick={() => void compare()} className="rounded-lg border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-zinc-700">
+        </Button>
+        <Button disabled={!take || busy !== null} onClick={() => void compare()}>
           ⇄ So sánh: mẫu rồi mình
-        </button>
-        <label className="flex items-center gap-1 text-zinc-600 dark:text-zinc-400">
+        </Button>
+        <label className="flex items-center gap-1 text-ink-muted">
           <input type="checkbox" checked={autoRecord} onChange={(e) => setAutoRecord(e.target.checked)} />
           Tự ghi âm ngay sau khi nghe mẫu
         </label>
       </div>
 
       {recorder.status === "denied" && (
-        <p className="text-sm text-red-600">Trình duyệt chưa cho dùng micro. Bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép rồi thử lại.</p>
+        <Notice>Trình duyệt chưa cho dùng micro. Bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép rồi thử lại.</Notice>
       )}
-      {recorder.status === "unsupported" && <p className="text-sm text-red-600">Trình duyệt này không hỗ trợ ghi âm.</p>}
-      <p className="text-xs text-zinc-500">
+      {recorder.status === "unsupported" && <Notice>Trình duyệt này không hỗ trợ ghi âm.</Notice>}
+      <p className="text-xs text-ink-muted">
         Bản ghi chỉ giữ trong tab này (không lưu lên máy chủ). Ghi tối đa {Math.ceil(length * RECORD_FACTOR + RECORD_EXTRA_SEC)} giây
         mỗi lần.
       </p>

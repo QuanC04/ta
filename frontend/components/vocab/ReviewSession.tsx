@@ -1,19 +1,26 @@
 "use client";
 
-import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { hasClip, useClipPlayer } from "@/hooks/useClipPlayer";
 import { ApiError, getReviewQueue, type Rating, type ReviewQueue, type ReviewQueueCard, reviewCard } from "@/lib/api";
 import { REVIEW_SHORTCUTS } from "@/lib/shortcuts";
 import { speak } from "@/lib/speech";
 import { formatInterval, RATING_LABELS, RATING_ORDER, RELEARN_PREVIEW } from "@/lib/vocab";
+import { BackLink } from "../ui/BackLink";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { ButtonLink } from "../ui/ButtonLink";
+import { Card } from "../ui/Card";
+import { Kbd } from "../ui/Kbd";
+import { Notice } from "../ui/Notice";
 import { SpeakButton } from "./SpeakButton";
 
+/** Forgot = clay, hard = honey, good = solid peach (the usual answer), easy = sage. */
 const RATING_STYLES: Record<Rating, string> = {
-  again: "border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950",
-  hard: "border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-300 dark:hover:bg-amber-950",
-  good: "border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950",
-  easy: "border-sky-300 text-sky-700 hover:bg-sky-50 dark:border-sky-900 dark:text-sky-300 dark:hover:bg-sky-950",
+  again: "border-danger/40 bg-danger-soft text-danger-ink",
+  hard: "border-honey/60 bg-honey-soft text-honey-ink",
+  good: "border-accent bg-accent text-on-accent",
+  easy: "border-success/50 bg-success-soft text-success-ink",
 };
 
 const EMPTY_COUNTS: Record<Rating, number> = { again: 0, hard: 0, good: 0, easy: 0 };
@@ -31,7 +38,7 @@ function Highlighted({ text, word }: { text: string; word: string }) {
     <>
       {parts.map((part, i) =>
         i % 2 === 1 ? (
-          <strong key={i} className="font-semibold text-zinc-900 not-italic dark:text-zinc-100">
+          <strong key={i} className="rounded-md bg-accent-soft px-1 font-semibold text-ink not-italic">
             {part}
           </strong>
         ) : (
@@ -130,18 +137,16 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
   }, [card, revealed, reveal, rate, clip]);
 
   if (error && !meta) {
-    return <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>;
+    return <Notice>{error}</Notice>;
   }
-  if (!meta) return <p className="text-zinc-500">Đang tải thẻ cần ôn…</p>;
+  if (!meta) return <p className="text-ink-muted">Đang tải thẻ cần ôn…</p>;
 
   const total = queue.length;
   const header = (
     <div className="flex items-center justify-between gap-3 text-sm">
-      <Link href={backHref} className="text-indigo-600 hover:underline dark:text-indigo-400">
-        ← {deckId ? "Bộ thẻ" : "Các bộ thẻ"}
-      </Link>
+      <BackLink href={backHref}>{deckId ? "Bộ thẻ" : "Các bộ thẻ"}</BackLink>
       {total > 0 && (
-        <span className="tabular-nums text-zinc-500">
+        <span className="rounded-full bg-surface px-3 py-1 font-mono font-semibold text-ink-muted tabular-nums shadow-soft">
           {Math.min(index, total)}/{total}
         </span>
       )}
@@ -155,44 +160,44 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <section className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-200 bg-white px-6 py-10 text-center dark:border-zinc-800 dark:bg-zinc-900">
+        <Card tone="success" padding="lg" className="flex flex-col items-center gap-3 py-10 text-center">
           {reviewed === 0 ? (
             <>
-              <p className="text-lg font-semibold">Không có thẻ nào cần ôn hôm nay 🎉</p>
+              <p className="font-heading text-2xl font-semibold text-success-ink">Không có thẻ nào cần ôn hôm nay 🎉</p>
               {meta.newTotal > 0 && (
-                <p className="text-sm text-zinc-500">
+                <p className="text-sm text-ink-muted">
                   Còn {meta.newTotal} thẻ mới, mỗi ngày học tối đa 20 thẻ mới để không bị quá tải.
                 </p>
               )}
             </>
           ) : (
             <>
-              <p className="text-lg font-semibold">Xong buổi ôn! Đã trả lời {reviewed} lần.</p>
-              <p className="flex flex-wrap justify-center gap-3 text-sm">
+              <p className="font-heading text-2xl font-semibold text-success-ink">Xong buổi ôn! Đã trả lời {reviewed} lần.</p>
+              <p className="flex flex-wrap justify-center gap-2 text-sm">
                 {RATING_ORDER.map((r) => (
-                  <span key={r}>
+                  <span key={r} className={`rounded-full border px-3 py-1 ${RATING_STYLES[r]}`}>
                     {RATING_LABELS[r]}: <b className="tabular-nums">{counts[r]}</b>
                   </span>
                 ))}
               </p>
               {more && (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  pill
                   onClick={() => {
                     setCounts(EMPTY_COUNTS);
                     setVersion((v) => v + 1);
                   }}
-                  className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
                 >
                   Ôn tiếp
-                </button>
+                </Button>
               )}
             </>
           )}
-          <Link href={backHref} className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
+          <ButtonLink href={backHref} variant="ghost" size="sm" pill>
             Về {deckId ? "bộ thẻ" : "danh sách bộ thẻ"}
-          </Link>
-        </section>
+          </ButtonLink>
+        </Card>
       </div>
     );
   }
@@ -202,87 +207,79 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
   return (
     <div className="flex flex-col gap-4">
       {header}
-      <div className="h-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-        <div className="h-full bg-indigo-500 transition-all" style={{ width: `${(index / total) * 100}%` }} />
+      <div className="h-2 overflow-hidden rounded-full bg-sunken shadow-well">
+        <div className="h-full rounded-full bg-accent" style={{ width: `${(index / total) * 100}%` }} />
       </div>
 
-      <section className="flex min-h-80 flex-col items-center gap-4 rounded-2xl border border-zinc-200 bg-white px-6 py-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <p className="text-xs text-zinc-500">
+      <Card padding="lg" className="flex min-h-80 flex-col items-center gap-4 py-8 text-center shadow-raised">
+        <p className="flex flex-wrap items-center justify-center gap-2 text-xs text-ink-muted">
           {card.deckName}
-          {isNew && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">mới</span>}
-          {card.lapses > 0 && <span className="ml-2">đã quên {card.lapses} lần</span>}
+          {isNew && <Badge tone="success">mới</Badge>}
+          {card.lapses > 0 && <Badge tone="honey">đã quên {card.lapses} lần</Badge>}
         </p>
-        <p className="flex items-center gap-2 text-4xl font-semibold tracking-tight">
+        <p className="flex items-center gap-2 font-heading text-5xl font-semibold tracking-tight">
           {card.word}
           <SpeakButton text={card.word} className="text-2xl" />
         </p>
         {hasClip(card) && (
-          <button
-            type="button"
-            onClick={() => clip.toggle(card)}
-            className="rounded-full border border-zinc-300 px-3 py-1 text-sm hover:border-indigo-400 dark:border-zinc-700"
-          >
+          <Button size="sm" pill onClick={() => clip.toggle(card)}>
             {clip.playingId === card.id ? "■ Dừng" : "▶ Nghe câu gốc (C)"}
-          </button>
+          </Button>
         )}
 
         {revealed ? (
-          <div className="flex w-full flex-col items-center gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-            {card.phonetic && <p className="text-zinc-500">{card.phonetic}</p>}
-            {card.meaning && <p className="text-xl">{card.meaning}</p>}
+          <div className="flex w-full animate-fade-in flex-col items-center gap-2 border-t border-dashed border-line pt-4">
+            {card.phonetic && <p className="text-ink-muted">{card.phonetic}</p>}
+            {card.meaning && <p className="text-2xl font-semibold">{card.meaning}</p>}
             {card.example && (
-              <p className="max-w-xl italic text-zinc-600 dark:text-zinc-400">
+              <p className="max-w-xl leading-relaxed text-ink-muted italic">
                 “<Highlighted text={card.example} word={card.word} />”{" "}
                 <SpeakButton text={card.example} label="Đọc câu ví dụ (E)" className="not-italic" />
               </p>
             )}
-            {card.note && <p className="max-w-xl text-sm text-zinc-500">{card.note}</p>}
+            {card.note && <p className="max-w-xl text-sm text-ink-muted">{card.note}</p>}
             {!card.meaning && !card.example && !card.note && (
-              <p className="text-sm text-zinc-500">Thẻ chưa có nghĩa — sửa thẻ trong trang bộ thẻ để thêm.</p>
+              <p className="text-sm text-ink-muted">Thẻ chưa có nghĩa — sửa thẻ trong trang bộ thẻ để thêm.</p>
             )}
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={reveal}
-            className="mt-auto rounded-xl bg-indigo-600 px-6 py-2 font-medium text-white hover:bg-indigo-500"
-          >
-            Xem nghĩa <span className="text-xs opacity-75">(Space)</span>
-          </button>
+          <Button variant="primary" size="lg" pill onClick={reveal} className="mt-auto">
+            Xem nghĩa <span className="text-xs font-normal">(Space)</span>
+          </Button>
         )}
-      </section>
+      </Card>
 
       {revealed && (
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid animate-fade-in grid-cols-2 gap-2 sm:grid-cols-4">
           {RATING_ORDER.map((r, i) => (
             <button
               key={r}
               type="button"
               disabled={busy}
               onClick={() => void rate(r)}
-              className={`flex flex-col items-center rounded-xl border bg-white py-2 disabled:opacity-50 dark:bg-zinc-900 ${RATING_STYLES[r]}`}
+              className={`lift flex flex-col items-center gap-0.5 rounded-control border py-2.5 shadow-soft disabled:cursor-not-allowed disabled:opacity-50 ${RATING_STYLES[r]}`}
             >
-              <span className="font-medium">
-                {RATING_LABELS[r]} <span className="text-xs opacity-60">{i + 1}</span>
+              <span className="font-bold">
+                {RATING_LABELS[r]} <span className="font-mono text-xs font-semibold">{i + 1}</span>
               </span>
-              <span className="text-xs opacity-75">{formatInterval(card.preview[r])}</span>
+              <span className="text-xs">{formatInterval(card.preview[r])}</span>
             </button>
           ))}
         </div>
       )}
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-sm text-danger-strong">{error}</p>}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={autoSpeak} onChange={(e) => setAutoSpeak(e.target.checked)} />
           Tự đọc từ khi hiện thẻ
         </label>
         <details>
-          <summary className="cursor-pointer">Phím tắt</summary>
-          <ul className="mt-1 flex flex-col gap-0.5">
+          <summary className="cursor-pointer font-semibold hover:text-ink">Phím tắt</summary>
+          <ul className="mt-2 flex flex-col gap-1.5">
             {REVIEW_SHORTCUTS.map((s) => (
               <li key={s.keys}>
-                <kbd className="rounded border px-1 font-mono">{s.keys}</kbd> {s.action}
+                <Kbd>{s.keys}</Kbd> {s.action}
               </li>
             ))}
           </ul>

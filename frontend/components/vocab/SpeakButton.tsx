@@ -16,7 +16,7 @@ export function SpeakButton({ text, label = "Nghe phát âm", className = "" }: 
       onClick={() => speak(text)}
       aria-label={`${label}: ${text}`}
       title={label}
-      className={`rounded-full px-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-indigo-600 dark:hover:bg-zinc-800 dark:hover:text-indigo-400 ${className}`}
+      className={`rounded-full px-1.5 text-ink-muted hover:bg-sunken hover:text-ink ${className}`}
     >
       🔊
     </button>

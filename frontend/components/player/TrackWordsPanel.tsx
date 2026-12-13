@@ -15,6 +15,12 @@ import {
   listTrackCards,
 } from "@/lib/api";
 import { formatPreciseTime } from "@/lib/format";
+import { Button } from "../ui/Button";
+import { Card as Panel } from "../ui/Card";
+import { fieldClass } from "../ui/field-styles";
+import { Kbd } from "../ui/Kbd";
+import { linkClass } from "../ui/link-styles";
+import { Notice } from "../ui/Notice";
 
 /** What V (or the button) captured: the selected text and the sentence around it. */
 export interface WordDraft {
@@ -98,35 +104,34 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+    <Panel className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">
-          Từ vựng của bài{cards.length > 0 && <span className="font-normal text-zinc-500"> · {cards.length} từ</span>}
+        <h2 className="text-sm font-bold">
+          Từ vựng của bài{cards.length > 0 && <span className="font-normal text-ink-muted"> · {cards.length} từ</span>}
         </h2>
         <div className="flex items-center gap-3 text-sm">
           {ownDeck && (
-            <Link href={`/vocab/${ownDeck.id}`} className="text-zinc-500 hover:underline">
+            <Link href={`/vocab/${ownDeck.id}`} className={linkClass}>
               Mở bộ thẻ
             </Link>
           )}
           {!draft && (
-            <button
-              type="button"
-              onClick={() => onDraft(captureDraft())}
-              className="rounded-lg border border-indigo-300 px-3 py-1 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950"
-              title="Bôi đen một từ trong lời thoại rồi bấm V"
-            >
-              + Lưu từ <kbd className="ml-1 font-mono text-xs opacity-70">V</kbd>
-            </button>
+            <Button size="sm" onClick={() => onDraft(captureDraft())} title="Bôi đen một từ trong lời thoại rồi bấm V">
+              + Lưu từ <Kbd>V</Kbd>
+            </Button>
           )}
         </div>
       </div>
 
-      {saved && <p className="text-sm text-emerald-600 dark:text-emerald-400">{saved}</p>}
+      {saved && (
+        <Notice tone="success" className="animate-fade-in">
+          {saved}
+        </Notice>
+      )}
 
       {draft && (
         <div
-          className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950"
+          className="animate-fade-in rounded-control bg-sunken p-3 shadow-well"
           onKeyDown={(e) => e.key === "Escape" && onDraft(null)}
         >
           <CardForm
@@ -137,13 +142,13 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
             onCancel={() => onDraft(null)}
             onSubmit={save}
             extra={
-              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                 <label className="flex items-center gap-1.5">
                   Bộ thẻ
                   <select
                     value={selectedDeck}
                     onChange={(e) => setDeckChoice(e.target.value)}
-                    className="max-w-60 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className={`max-w-60 ${fieldClass} py-1`}
                   >
                     {!ownDeck && <option value={NEW_DECK}>Bộ thẻ mới: {trackTitle}</option>}
                     {decks.map((d) => (
@@ -156,7 +161,7 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
                 <button
                   type="button"
                   onClick={() => playRange(draft.clipStartSec, draft.clipEndSec)}
-                  className="rounded-full border border-zinc-300 px-2 py-0.5 hover:border-indigo-400 dark:border-zinc-700"
+                  className="rounded-full border border-line bg-surface px-2 py-0.5 font-semibold text-ink hover:bg-sunken"
                 >
                   ▶ Câu gốc {formatPreciseTime(draft.clipStartSec)} – {formatPreciseTime(draft.clipEndSec)}
                 </button>
@@ -172,16 +177,16 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
           {cards.map((card) => (
             <li
               key={card.id}
-              className="flex items-center gap-1 rounded-full border border-zinc-200 py-0.5 pl-3 pr-1 text-sm dark:border-zinc-800"
+              className="flex items-center gap-1 rounded-full border border-line bg-surface py-0.5 pl-3 pr-1 text-sm shadow-soft"
             >
               <button
                 type="button"
                 onClick={() => card.clipStartSec !== null && playRange(card.clipStartSec, card.clipEndSec ?? card.clipStartSec + 5)}
                 title={card.meaning ? `${card.meaning} — bấm để nghe câu gốc` : "Bấm để nghe câu gốc"}
-                className="hover:text-indigo-600 dark:hover:text-indigo-400"
+                className="hover:underline"
               >
-                <span className="font-medium">{card.word}</span>
-                {card.meaning && <span className="text-zinc-500"> · {card.meaning}</span>}
+                <span className="font-semibold">{card.word}</span>
+                {card.meaning && <span className="text-ink-muted"> · {card.meaning}</span>}
               </button>
               <SpeakButton text={card.word} />
             </li>
@@ -189,12 +194,11 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
         </ul>
       ) : (
         !draft && (
-          <p className="text-xs text-zinc-500">
-            Gặp từ mới? Bôi đen nó trong lời thoại rồi bấm <kbd className="rounded border px-1 font-mono">V</kbd>: thẻ lưu kèm câu
-            gốc để ôn tập và nghe lại đúng chỗ đó.
+          <p className="text-xs text-ink-muted">
+            Gặp từ mới? Bôi đen nó trong lời thoại rồi bấm <Kbd>V</Kbd>: thẻ lưu kèm câu gốc để ôn tập và nghe lại đúng chỗ đó.
           </p>
         )
       )}
-    </section>
+    </Panel>
   );
 }

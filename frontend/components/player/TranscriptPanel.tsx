@@ -6,10 +6,19 @@ import type { LoopState } from "@/hooks/useAudioPlayer";
 import type { TranscriptState } from "@/hooks/useTranscript";
 import type { TranscriptLine } from "@/lib/api";
 import { lineAt } from "@/lib/transcript";
+import { Card } from "../ui/Card";
+import { linkClass } from "../ui/link-styles";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { DictationPanel } from "./DictationPanel";
 import { type ShadowSegment, ShadowingPanel } from "./ShadowingPanel";
 
 type Mode = "read" | "dictation" | "shadow";
+
+const MODES = [
+  ["read", "Lời thoại"],
+  ["dictation", "Nghe chép"],
+  ["shadow", "Shadowing"],
+] as const;
 
 interface TranscriptPanelProps {
   trackId: number;
@@ -59,50 +68,38 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
   const usingLines = shadowSegment?.text !== undefined;
 
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+    <Card className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex overflow-hidden rounded-lg border border-zinc-300 text-sm dark:border-zinc-700">
-          {(
-            [
-              ["read", "Lời thoại"],
-              ["dictation", "Nghe chép"],
-              ["shadow", "Shadowing"],
-            ] as const
-          ).map(([value, text]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setMode(value)}
-              className={`px-3 py-1 ${mode === value ? "bg-indigo-600 text-white" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl label="Chế độ học với lời thoại" value={mode} options={MODES} onChange={setMode} />
         {hasLines && mode === "read" && (
-          <label className="flex items-center gap-1 text-sm" title="Phím T">
+          <label
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-sm ${
+              autoPause ? "bg-accent-soft font-semibold text-ink" : "text-ink-muted"
+            }`}
+            title="Phím T"
+          >
             <input type="checkbox" checked={autoPause} onChange={onToggleAutoPause} disabled={synced === 0} />
             Tự dừng sau mỗi câu (T)
           </label>
         )}
-        <span className="ml-auto text-xs text-zinc-500">
+        <span className="ml-auto text-xs text-ink-muted">
           {hasLines && `${synced}/${lines.length} câu đã khớp · `}
-          <Link href={`/listen/${trackId}/transcript`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+          <Link href={`/listen/${trackId}/transcript`} className={linkClass}>
             {hasLines ? (synced < lines.length ? "Khớp thời gian" : "Sửa lời thoại") : "Thêm lời thoại"}
           </Link>
         </span>
       </div>
 
-      {transcript.status === "loading" && <p className="text-sm text-zinc-500">Đang tải lời thoại…</p>}
-      {transcript.status === "error" && <p className="text-sm text-red-600">Không tải được lời thoại.</p>}
+      {transcript.status === "loading" && <p className="text-sm text-ink-muted">Đang tải lời thoại…</p>}
+      {transcript.status === "error" && <p className="text-sm text-danger-strong">Không tải được lời thoại.</p>}
       {transcript.status === "none" && mode !== "shadow" && (
-        <p className="text-sm text-zinc-500">
-          Bài này chưa có lời thoại. Nhập từ PDF ở trang thư mục, hoặc tải lên file .srt / .vtt / .txt.
+        <p className="text-sm text-ink-muted">
+          Bài này chưa có lời thoại. Bấm &quot;Thêm lời thoại&quot; để nhập từ PDF, tải lên file .srt / .vtt / .txt hoặc dán chữ.
         </p>
       )}
 
       {hasLines && mode === "read" && (
-        <ol ref={listRef} className="relative flex max-h-96 flex-col gap-0.5 overflow-y-auto pr-1">
+        <ol ref={listRef} className="relative flex max-h-96 flex-col gap-1 overflow-y-auto p-1 pr-2">
           {lines.map((line, i) => {
             const timedLine = line.startSec !== null;
             return (
@@ -111,15 +108,12 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
                   type="button"
                   disabled={!timedLine}
                   onClick={() => line.startSec !== null && seekTo(line.startSec)}
-                  className={`w-full rounded-lg px-3 py-1.5 text-left leading-relaxed transition ${
-                    i === current
-                      ? "bg-indigo-100 text-indigo-950 dark:bg-indigo-900/60 dark:text-indigo-50"
-                      : timedLine
-                        ? "hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                        : "cursor-default text-zinc-400"
+                  className={`${LINE} ${
+                    i === current ? LINE_CURRENT : timedLine ? "hover:bg-sunken" : "cursor-default text-ink-faint"
                   }`}
                 >
-                  {line.speaker && <b className="mr-1.5">{line.speaker}:</b>}
+                  {/* A turn split into sentences names its speaker once. */}
+                  {line.speaker && line.speaker !== lines[i - 1]?.speaker && <b className="mr-1.5">{line.speaker}:</b>}
                   {line.text}
                 </button>
               </li>
@@ -141,6 +135,17 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
           onNext={usingLines && shadowFrom < lines.length - 1 ? () => setShadowIndex(shadowFrom + 1) : undefined}
         />
       )}
-    </section>
+    </Card>
   );
 }
+
+/**
+ * The playing line: a peach layer (with a peach bar on the left) fades in behind the text.
+ * Only opacity changes, so following the audio stays cheap.
+ */
+const LINE =
+  "relative isolate w-full rounded-control px-4 py-1.5 text-left leading-relaxed " +
+  "before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:bg-accent-soft before:shadow-soft before:opacity-0 before:content-[''] " +
+  "after:absolute after:inset-y-2 after:left-1 after:w-1 after:rounded-full after:bg-accent-strong after:opacity-0 after:content-[''] " +
+  "before:transition-opacity after:transition-opacity before:duration-(--duration-highlight) after:duration-(--duration-highlight)";
+const LINE_CURRENT = "text-ink before:opacity-100 after:opacity-100";

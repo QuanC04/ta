@@ -1,10 +1,19 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Fraunces, Geist_Mono, Nunito } from "next/font/google";
+import { Suspense } from "react";
+import { AppNav } from "@/components/nav/AppNav";
+import { NavTabs } from "@/components/nav/NavTabs";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const nunito = Nunito({
+  variable: "--font-nunito",
   subsets: ["latin", "vietnamese"],
+});
+
+const fraunces = Fraunces({
+  variable: "--font-fraunces",
+  subsets: ["latin", "vietnamese"],
+  axes: ["SOFT", "opsz"],
 });
 
 const geistMono = Geist_Mono({
@@ -19,8 +28,15 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="vi" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col bg-zinc-50 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <html
+      lang="vi"
+      className={`${nunito.variable} ${fraunces.variable} ${geistMono.variable} h-full antialiased`}
+    >
+      <body className="flex min-h-full flex-col bg-canvas font-sans text-ink">
+        {/* The open tab comes from the URL, which pages with an [id] only know at request time. */}
+        <Suspense fallback={<NavTabs active={null} />}>
+          <AppNav />
+        </Suspense>
         {children}
       </body>
     </html>

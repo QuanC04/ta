@@ -13,9 +13,12 @@ import {
   type Track,
   type TranscriptLine,
 } from "@/lib/api";
-import { isSubtitleFile, linesToTranscript, parseSubtitles, withLineEnds } from "@/lib/transcript";
+import { isSubtitleFile, linesToTranscript, parseSubtitles, splitLineForDictation, withLineEnds } from "@/lib/transcript";
 import { LinesEditor } from "./LinesEditor";
 import { SyncPanel } from "./SyncPanel";
+import { TrackPdfImport } from "./TrackPdfImport";
+import { BackLink } from "../ui/BackLink";
+import { linkClass } from "../ui/link-styles";
 
 type Tab = "edit" | "sync";
 
@@ -30,6 +33,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<Tab>("edit");
   const [pasting, setPasting] = useState(false);
+  const [importingPdf, setImportingPdf] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -66,17 +70,33 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
     setMessage(null);
   };
 
-  const replaceAll = (next: TranscriptLine[], source: string) => {
-    if (next.length === 0) return setMessage({ kind: "error", text: `Không đọc được dòng nào từ ${source}.` });
-    if (lines.length > 0 && !window.confirm(`Thay ${lines.length} dòng hiện có bằng ${next.length} dòng từ ${source}?`)) return;
+  /** Replaces every line (after asking when some exist); false when nothing changed. */
+  const replaceAll = (next: TranscriptLine[], source: string): boolean => {
+    if (next.length === 0) {
+      setMessage({ kind: "error", text: `Không đọc được dòng nào từ ${source}.` });
+      return false;
+    }
+    if (lines.length > 0 && !window.confirm(`Thay ${lines.length} dòng hiện có bằng ${next.length} dòng từ ${source}?`)) return false;
     change(next);
     setTab(next.every((l) => l.startSec !== null) ? "edit" : tab);
+    return true;
   };
 
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     const text = await file.text();
     replaceAll(isSubtitleFile(file.name) ? parseSubtitles(text) : linesToTranscript(text.split(/\r?\n/)), file.name);
+  };
+
+  /** Cuts every long line into dictation-sized sentences; new pieces are synced afterwards. */
+  const splitAll = () => {
+    const next = lines.flatMap(splitLineForDictation);
+    if (next.length === lines.length) {
+      return setMessage({ kind: "ok", text: "Các dòng đã đủ ngắn, không cần tách thêm." });
+    }
+    if (!window.confirm(`Tách ${lines.length} dòng thành ${next.length} dòng? Các câu mới cần khớp thời gian lại.`)) return;
+    change(next);
+    setMessage({ kind: "ok", text: `Đã tách thành ${next.length} dòng. Bấm Lưu, rồi sang "2. Khớp thời gian" cho các câu mới.` });
   };
 
   const save = async () => {
@@ -110,17 +130,15 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
   };
 
   if (!track) {
-    return <p className={message ? "text-red-600" : "text-zinc-500"}>{message?.text ?? "Đang tải…"}</p>;
+    return <p className={message ? "text-danger-strong" : "text-ink-muted"}>{message?.text ?? "Đang tải…"}</p>;
   }
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap gap-4 text-sm">
-        <Link href={`/listen/${trackId}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
-          ← Về trang nghe
-        </Link>
+        <BackLink href={`/listen/${trackId}`}>Về trang nghe</BackLink>
         {track.folderId && (
-          <Link href={`/folders/${track.folderId}/transcripts`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+          <Link href={`/folders/${track.folderId}/transcripts`} className={`self-center ${linkClass}`}>
             Nhập từ PDF của thư mục
           </Link>
         )}
@@ -128,7 +146,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
 
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Lời thoại · {track.title}</h1>
-        <label className="flex items-center gap-2 text-sm text-zinc-500">
+        <label className="flex items-center gap-2 text-sm text-ink-muted">
           Nhãn trong sách
           <input
             value={label}
@@ -138,13 +156,13 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
               setLabel(e.target.value);
               setDirty(true);
             }}
-            className="rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-zinc-900 dark:border-zinc-700 dark:text-zinc-100"
+            className="rounded-lg border border-line-strong/60 bg-transparent px-2 py-1 text-ink"
           />
         </label>
       </header>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div className="flex overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700">
+        <div className="flex overflow-hidden rounded-lg border border-line-strong/60">
           {(
             [
               ["edit", "1. Sửa chữ"],
@@ -155,13 +173,21 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
               key={value}
               type="button"
               onClick={() => setTab(value)}
-              className={`px-3 py-1.5 ${tab === value ? "bg-indigo-600 text-white" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
+              className={`px-3 py-1.5 ${tab === value ? "bg-accent text-on-accent shadow-soft" : "hover:bg-sunken"}`}
             >
               {text}
             </button>
           ))}
         </div>
-        <label className="cursor-pointer rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+        <button
+          type="button"
+          onClick={() => setImportingPdf((v) => !v)}
+          aria-expanded={importingPdf}
+          className="rounded-control border border-line-strong/60 px-3 py-1.5 hover:bg-sunken"
+        >
+          Nhập từ PDF
+        </button>
+        <label className="cursor-pointer rounded-control border border-line-strong/60 px-3 py-1.5 hover:bg-sunken">
           Tải lên .srt / .vtt / .txt
           <input
             type="file"
@@ -173,27 +199,54 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
             }}
           />
         </label>
-        <button type="button" onClick={() => setPasting((v) => !v)} className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+        <button type="button" onClick={() => setPasting((v) => !v)} className="rounded-control border border-line-strong/60 px-3 py-1.5 hover:bg-sunken">
           Dán chữ
         </button>
+        {lines.length > 0 && (
+          <button
+            type="button"
+            onClick={splitAll}
+            title="Tách các dòng dài thành câu ngắn để nghe chép"
+            className="rounded-control border border-line-strong/60 px-3 py-1.5 hover:bg-sunken"
+          >
+            Tách câu
+          </button>
+        )}
         {exists && (
-          <button type="button" onClick={() => void remove()} className="rounded-lg px-3 py-1.5 text-zinc-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950">
+          <button type="button" onClick={() => void remove()} className="rounded-control px-3 py-1.5 text-ink-muted hover:bg-danger-soft hover:text-danger-strong">
             Xóa lời thoại
           </button>
         )}
-        <span className="ml-auto text-xs text-zinc-500">{dirty ? "Có thay đổi chưa lưu" : exists ? "Đã lưu" : ""}</span>
+        <span className="ml-auto text-xs text-ink-muted">{dirty ? "Có thay đổi chưa lưu" : exists ? "Đã lưu" : ""}</span>
         <button
           type="button"
           disabled={busy || !dirty}
           onClick={() => void save()}
-          className="rounded-lg bg-indigo-600 px-4 py-1.5 font-medium text-white disabled:opacity-50"
+          className="rounded-control bg-accent px-4 py-1.5 font-semibold text-on-accent shadow-soft lift disabled:opacity-50"
         >
           {busy ? "Đang lưu…" : "Lưu"}
         </button>
       </div>
 
       {message && (
-        <p className={`text-sm ${message.kind === "ok" ? "text-emerald-600" : "text-red-600"}`}>{message.text}</p>
+        <p className={`text-sm ${message.kind === "ok" ? "text-success-strong" : "text-danger-strong"}`}>{message.text}</p>
+      )}
+
+      {importingPdf && (
+        <TrackPdfImport
+          preferredLabel={label}
+          onCancel={() => setImportingPdf(false)}
+          onImport={({ lines: next, source, label: partLabel }) => {
+            setImportingPdf(false);
+            if (!replaceAll(next, source)) return;
+            if (!label.trim() && partLabel) setLabel(partLabel);
+            setTab("edit");
+            setMessage({
+              kind: "ok",
+              text: `Đã nhập ${next.length} dòng từ ${source}. Soát chữ (OCR có thể đọc sai), bấm Lưu rồi sang "2. Khớp thời gian".`,
+            });
+          }}
+        />
       )}
 
       {pasting && (
@@ -221,7 +274,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
           }}
         />
       ) : (
-        <p className="text-sm text-zinc-500">Chưa có lời thoại để khớp thời gian.</p>
+        <p className="text-sm text-ink-muted">Chưa có lời thoại để khớp thời gian.</p>
       )}
     </div>
   );
@@ -230,20 +283,20 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
 function PasteBox({ onSubmit, onCancel }: { onSubmit: (text: string) => void; onCancel: () => void }) {
   const [text, setText] = useState("");
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex flex-col gap-2 rounded-control border border-line bg-surface p-3">
       <textarea
         autoFocus
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={8}
         placeholder={"Dán lời thoại vào đây, ví dụ:\nA: Hello, how can I help you?\nB: I'd like to book a room."}
-        className="rounded-lg border border-zinc-300 bg-transparent p-2 text-sm dark:border-zinc-700"
+        className="rounded-lg border border-line-strong/60 bg-transparent p-2 text-sm"
       />
       <div className="flex gap-2">
-        <button type="button" disabled={!text.trim()} onClick={() => onSubmit(text)} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm text-white disabled:opacity-50">
+        <button type="button" disabled={!text.trim()} onClick={() => onSubmit(text)} className="rounded-control bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent shadow-soft lift disabled:opacity-50">
           Dùng chữ này
         </button>
-        <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+        <button type="button" onClick={onCancel} className="rounded-control px-3 py-1.5 text-sm text-ink-muted hover:bg-sunken">
           Hủy
         </button>
       </div>

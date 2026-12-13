@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { Folder } from "@/lib/api";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { Chip } from "../ui/Chip";
+import { fieldClass } from "../ui/field-styles";
 
 /** "all", "none" (tracks without a folder) or a folder id. */
 export type FolderFilter = "all" | "none" | number;
@@ -26,50 +30,42 @@ export function FolderBar(props: FolderBarProps) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <FilterChip active={selected === "all"} onClick={() => onSelect("all")}>
+        <Chip active={selected === "all"} onClick={() => onSelect("all")}>
           Tất cả <Count n={totalCount} />
-        </FilterChip>
+        </Chip>
         {folders.map((f) => (
-          <FilterChip key={f.id} active={selected === f.id} onClick={() => onSelect(f.id)}>
+          <Chip key={f.id} active={selected === f.id} onClick={() => onSelect(f.id)}>
             {f.name}
-            {f.level && (
-              <span className="rounded bg-amber-100 px-1 text-xs font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
-                {f.level}
-              </span>
-            )}
+            {f.level && <Badge tone={selected === f.id ? "neutral" : "honey"}>{f.level}</Badge>}
             <Count n={f.trackCount} />
-          </FilterChip>
+          </Chip>
         ))}
         {unfiledCount > 0 && folders.length > 0 && (
-          <FilterChip active={selected === "none"} onClick={() => onSelect("none")}>
+          <Chip active={selected === "none"} onClick={() => onSelect("none")}>
             Chưa xếp <Count n={unfiledCount} />
-          </FilterChip>
+          </Chip>
         )}
         <button
           type="button"
           onClick={() => setEditing("new")}
-          className="rounded-full border border-dashed border-zinc-300 px-3 py-1 text-sm text-zinc-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-700 dark:text-zinc-400"
+          className="rounded-full border border-dashed border-line-strong px-3 py-1 text-sm font-semibold text-ink-muted hover:bg-surface hover:text-ink"
         >
           + Thư mục
         </button>
         {current && (
-          <span className="ml-auto flex gap-1 text-sm">
+          <span className="ml-auto flex gap-1">
             <Link
               href={`/folders/${current.id}/transcripts`}
-              className="rounded px-2 py-1 text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
+              className="inline-flex min-h-8 items-center rounded-control px-3 text-sm font-semibold text-ink underline-offset-2 hover:bg-sunken hover:underline"
             >
               Lời thoại từ PDF
             </Link>
-            <button type="button" className="rounded px-2 py-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setEditing(current)}>
+            <Button variant="ghost" size="sm" onClick={() => setEditing(current)}>
               Sửa
-            </button>
-            <button
-              type="button"
-              className="rounded px-2 py-1 text-zinc-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950"
-              onClick={() => void onDelete(current)}
-            >
+            </Button>
+            <Button variant="danger" size="sm" onClick={() => void onDelete(current)}>
               Xóa thư mục
-            </button>
+            </Button>
           </span>
         )}
       </div>
@@ -106,7 +102,7 @@ function FolderForm({
 
   return (
     <form
-      className="flex flex-wrap items-end gap-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900"
+      className="flex animate-fade-in flex-wrap items-end gap-2 rounded-card border border-line/70 bg-surface p-4 shadow-soft"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!name.trim()) return;
@@ -120,7 +116,7 @@ function FolderForm({
         }
       }}
     >
-      <label className="flex flex-1 flex-col gap-1 text-sm">
+      <label className="flex flex-1 flex-col gap-1 text-sm font-semibold text-ink-muted">
         Tên thư mục
         <input
           autoFocus
@@ -128,10 +124,10 @@ function FolderForm({
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
           placeholder="vd. IELTS Cambridge 18"
-          className="rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 dark:border-zinc-700"
+          className={fieldClass}
         />
       </label>
-      <label className="flex w-36 flex-col gap-1 text-sm">
+      <label className="flex w-36 flex-col gap-1 text-sm font-semibold text-ink-muted">
         Cấp độ (tùy chọn)
         <input
           value={level}
@@ -139,7 +135,7 @@ function FolderForm({
           list="levels"
           onChange={(e) => setLevel(e.target.value)}
           placeholder="vd. B1"
-          className="rounded-lg border border-zinc-300 bg-transparent px-2 py-1.5 dark:border-zinc-700"
+          className={fieldClass}
         />
         <datalist id="levels">
           {["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => (
@@ -147,37 +143,17 @@ function FolderForm({
           ))}
         </datalist>
       </label>
-      <button
-        type="submit"
-        disabled={busy || !name.trim()}
-        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-      >
+      <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
         {initial ? "Lưu" : "Tạo"}
-      </button>
-      <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+      </Button>
+      <Button variant="ghost" onClick={onCancel}>
         Hủy
-      </button>
-      {error && <p className="w-full text-sm text-red-600">{error}</p>}
+      </Button>
+      {error && <p className="w-full text-sm text-danger-strong">{error}</p>}
     </form>
   );
 }
 
-function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition ${
-        active
-          ? "border-indigo-600 bg-indigo-600 text-white dark:border-indigo-400 dark:bg-indigo-500"
-          : "border-zinc-200 bg-white hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
 function Count({ n }: { n: number }) {
-  return <span className="tabular-nums opacity-60">{n}</span>;
+  return <span className="tabular-nums opacity-70">{n}</span>;
 }

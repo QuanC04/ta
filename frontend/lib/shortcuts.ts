@@ -51,6 +51,17 @@ export const SYNC_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "[ / ]", action: `Giảm / Tăng tốc độ ${RATE_STEP}x` },
 ];
 
+/** Dictation: after a line is typed without a mistake, the next one starts after this pause. */
+export const DICTATION_AUTO_NEXT_MS = 900;
+
+/** Keys of the dictation box; keep in sync with docs/PROJECT.md. */
+export const DICTATION_SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: "Enter", action: "Kiểm tra câu; bấm lần nữa để sang câu sau" },
+  { keys: "Shift + Enter", action: "Nghe lại câu" },
+  { keys: "Tab", action: "Gợi ý 1 từ tiếp theo (Shift + Tab để rời ô gõ)" },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${SEEK_SMALL_SEC} giây` },
+];
+
 /** Keys of the flashcard review screen; keep in sync with docs/PROJECT.md. */
 export const REVIEW_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Space / Enter", action: "Lật thẻ (xem nghĩa)" },

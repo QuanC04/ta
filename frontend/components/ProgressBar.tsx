@@ -65,37 +65,37 @@ export function ProgressBar({
         }}
         onPointerLeave={() => setHover(null)}
       >
-        <div className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+        <div className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2 overflow-hidden rounded-full bg-sunken shadow-well">
           {loopA !== null && (
             <div
-              className={`absolute inset-y-0 ${loopEnabled ? "bg-amber-300/80 dark:bg-amber-500/50" : "bg-zinc-300 dark:bg-zinc-700"}`}
+              className={`absolute inset-y-0 ${loopEnabled ? "bg-honey/80" : "bg-line-strong/30"}`}
               style={{ left: pct(loopA), width: loopB !== null ? `calc(${pct(loopB)} - ${pct(loopA)})` : "2px" }}
             />
           )}
-          <div className="absolute inset-y-0 left-0 bg-indigo-600 dark:bg-indigo-400" style={{ width: pct(shown) }} />
+          <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: pct(shown) }} />
         </div>
         {bookmarkTimes.map((t) => (
           <div
             key={t}
-            className="pointer-events-none absolute top-0.5 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-rose-600"
+            className="pointer-events-none absolute top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-mark ring-2 ring-surface"
             style={{ left: pct(t) }}
           />
         ))}
         <div
-          className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600 shadow ring-2 ring-white transition-transform group-hover:scale-110 dark:bg-indigo-400 dark:ring-zinc-900"
+          className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-surface bg-accent-strong shadow-raised transition-transform duration-(--duration-hover) group-hover:scale-110"
           style={{ left: pct(shown) }}
         />
         {hover !== null && (
           <div
-            className="pointer-events-none absolute -top-6 -translate-x-1/2 rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-white dark:bg-zinc-100 dark:text-zinc-900"
+            className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-full bg-ink px-2 py-0.5 font-mono text-xs text-canvas shadow-soft"
             style={{ left: pct(hover) }}
           >
             {formatTime(hover)}
           </div>
         )}
       </div>
-      <div className="mt-1 flex justify-between font-mono text-sm tabular-nums text-zinc-500">
-        <span>{formatTime(shown)}</span>
+      <div className="mt-1 flex justify-between font-mono text-sm tabular-nums text-ink-muted">
+        <span className="font-semibold text-ink">{formatTime(shown)}</span>
         <span>{formatTime(duration)}</span>
       </div>
     </div>
