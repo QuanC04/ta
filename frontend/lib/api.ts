@@ -153,11 +153,17 @@ export const saveProgress = (id: number, changes: ProgressUpdate, keepalive = fa
     keepalive,
   });
 
+/**
+ * A new track, or (`duplicate`) the track that already has these exact bytes: the same MP3 is
+ * never stored twice. `moved`: that track had no folder and was put in the upload's folder.
+ */
+export type UploadedTrack = Track & { duplicate?: boolean; moved?: boolean };
+
 /** Uploads with XMLHttpRequest, which (unlike fetch) reports upload progress. */
 export function uploadTrack(
   file: File,
   options: { folderId?: number | null; onProgress?: (fraction: number) => void } = {},
-): Promise<Track> {
+): Promise<UploadedTrack> {
   const { folderId, onProgress } = options;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -171,7 +177,7 @@ export function uploadTrack(
       if (event.lengthComputable) onProgress?.(event.loaded / event.total);
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response as Track);
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response as UploadedTrack);
       else reject(new ApiError(messageFor(xhr.status, xhr.response), xhr.status));
     };
     xhr.onerror = () => reject(new ApiError(OFFLINE_MESSAGE, 0));

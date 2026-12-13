@@ -9,6 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { access, unlink } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { Env } from '../config/env.js';
+import type { Track } from '../db/schema.js';
+import { sha256File } from './file-hash.js';
 import { fileLooksLikeMp3, titleFromFileName } from './mp3.js';
 import { type TrackResponse, toTrackResponse } from './track.response.js';
 import { TracksRepository } from './tracks.repository.js';
@@ -26,6 +28,13 @@ export interface StoredUpload {
   filename: string;
   path: string;
   size: number;
+}
+
+/** An upload that was already in the library: nothing new was stored. */
+export interface DuplicateTrack extends TrackResponse {
+  duplicate: true;
+  /** It had no folder and was put in the folder the upload was for. */
+  moved: boolean;
 }
 
 @Injectable()
@@ -51,12 +60,24 @@ export class TracksService {
     return toTrackResponse(row);
   }
 
-  /** Registers a file Multer already wrote to disk; removes it again if it is rejected. */
-  async create(file: StoredUpload | undefined, options: CreateTrack = {}): Promise<TrackResponse> {
+  /**
+   * Registers a file Multer already wrote to disk; removes it again if it is rejected. The same
+   * MP3 uploaded again is not stored twice: the track that has it comes back instead, moved into
+   * the upload's folder when it had none.
+   */
+  async create(file: StoredUpload | undefined, options: CreateTrack = {}): Promise<TrackResponse | DuplicateTrack> {
     if (!file) throw new BadRequestException('Send the MP3 in the "file" field');
     try {
       if (!(await fileLooksLikeMp3(file.path))) {
         throw new UnsupportedMediaTypeException('The file is not an MP3');
+      }
+      const existing = await this.findSameFile(file);
+      if (existing) {
+        await this.removeFile(file.path);
+        const moved = options.folderId !== undefined && existing.folderId === null;
+        if (moved) await this.tracks.update(existing.id, { folderId: options.folderId });
+        this.logger.log(`"${file.originalname}" is already track ${existing.id}: not stored again`);
+        return { ...toTrackResponse(moved ? { ...existing, folderId: options.folderId ?? null } : existing), duplicate: true, moved };
       }
       const row = await this.tracks.create({
         title: options.title?.trim() || titleFromFileName(file.originalname),
@@ -114,6 +135,21 @@ export class TracksService {
       throw new NotFoundException('Audio file is missing on disk');
     }
     return path;
+  }
+
+  /** The track whose MP3 has exactly the uploaded bytes (same size, then same SHA-256), if any. */
+  private async findSameFile(file: StoredUpload): Promise<Track | undefined> {
+    const candidates = await this.tracks.findBySize(file.size);
+    if (candidates.length === 0) return undefined;
+    const hash = await sha256File(file.path);
+    for (const row of candidates) {
+      try {
+        if ((await sha256File(this.pathOf(row.fileName))) === hash) return row;
+      } catch {
+        // Its file is gone from disk: not a copy of anything.
+      }
+    }
+    return undefined;
   }
 
   /** basename() keeps a stored name from ever pointing outside the upload folder. */

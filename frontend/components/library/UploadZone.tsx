@@ -6,6 +6,8 @@ interface UploadItem {
   name: string;
   progress: number;
   error?: string;
+  /** Finished, with something to tell (e.g. the file was already in the library). */
+  note?: string;
 }
 
 const isMp3 = (file: File) => file.type === "audio/mpeg" || /\.mp3$/i.test(file.name);
@@ -13,7 +15,8 @@ const isMp3 = (file: File) => file.type === "audio/mpeg" || /\.mp3$/i.test(file.
 interface UploadZoneProps {
   /** Shown so the user knows where new tracks go. */
   targetLabel: string;
-  upload: (file: File, onProgress: (fraction: number) => void) => Promise<void>;
+  /** Resolves with a note to keep showing for this file, or nothing when there is nothing to tell. */
+  upload: (file: File, onProgress: (fraction: number) => void) => Promise<string | void>;
 }
 
 /** Drag-and-drop / file picker with one progress row per file. */
@@ -31,10 +34,12 @@ export function UploadZone({ targetLabel, upload }: UploadZoneProps) {
       }
       setUploads((u) => [...u, { name, progress: 0 }]);
       try {
-        await upload(file, (progress) =>
+        const note = await upload(file, (progress) =>
           setUploads((u) => u.map((item) => (item.name === name ? { ...item, progress } : item))),
         );
-        setUploads((u) => u.filter((item) => item.name !== name));
+        setUploads((u) =>
+          note ? u.map((item) => (item.name === name ? { ...item, note } : item)) : u.filter((item) => item.name !== name),
+        );
       } catch (e) {
         const error = e instanceof Error ? e.message : "Tải lên thất bại.";
         setUploads((u) => u.map((item) => (item.name === name ? { ...item, error } : item)));
@@ -86,7 +91,7 @@ export function UploadZone({ targetLabel, upload }: UploadZoneProps) {
             <li key={u.name} className="rounded-control border border-line bg-surface px-4 py-3 text-sm shadow-soft">
               <div className="flex justify-between gap-4">
                 <span className="truncate">{u.name}</span>
-                {u.error ? (
+                {u.error || u.note ? (
                   <button
                     type="button"
                     className="shrink-0 text-ink-muted hover:underline"
@@ -100,6 +105,8 @@ export function UploadZone({ targetLabel, upload }: UploadZoneProps) {
               </div>
               {u.error ? (
                 <p className="mt-1 text-danger-strong">{u.error}</p>
+              ) : u.note ? (
+                <p className="mt-1 text-ink-muted">{u.note}</p>
               ) : (
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken shadow-well">
                   <div className="h-full rounded-full bg-accent" style={{ width: `${u.progress * 100}%` }} />

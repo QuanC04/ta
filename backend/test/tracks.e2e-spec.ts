@@ -18,6 +18,9 @@ class FakeTracksRepository {
   async findAll() {
     return [...this.rows.values()];
   }
+  async findBySize(sizeBytes: number) {
+    return [...this.rows.values()].filter((row) => row.sizeBytes === sizeBytes);
+  }
   async findById(id: number) {
     return this.rows.get(id);
   }
@@ -97,6 +100,22 @@ describe('Tracks (e2e)', () => {
     const list = await request(app.getHttpServer()).get('/tracks').expect(200);
     expect(list.body).toHaveLength(1);
     expect(await readdir(uploadDir)).toHaveLength(1);
+  });
+
+  it('does not store the same MP3 twice', async () => {
+    const first = await uploadLesson();
+
+    const again = await request(app.getHttpServer())
+      .post('/tracks')
+      .attach('file', MP3, { filename: 'Copy of lesson.mp3', contentType: 'audio/mpeg' })
+      .expect(200);
+    expect(again.body).toMatchObject({ id: first.id, title: 'Bài 1', duplicate: true, moved: false });
+    expect((await request(app.getHttpServer()).get('/tracks').expect(200)).body).toHaveLength(1);
+    expect(await readdir(uploadDir)).toHaveLength(1);
+
+    // Once deleted, it can be uploaded again.
+    await request(app.getHttpServer()).delete(`/tracks/${first.id}`).expect(204);
+    await uploadLesson();
   });
 
   it('serves byte ranges so the player can seek', async () => {

@@ -37,11 +37,15 @@ export class TracksController {
   /** multipart/form-data: `file` (the MP3), optional `title` and `folderId`. Storage and size limit come from TracksModule. */
   @Post()
   @UseInterceptors(FileInterceptor('file'))
-  create(
+  async create(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body({ schema: createTrackSchema }) body: CreateTrack,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.tracks.create(file, body);
+    const track = await this.tracks.create(file, body);
+    // The same MP3 was already in the library: 200 with that track, nothing created.
+    if ('duplicate' in track) res.status(200);
+    return track;
   }
 
   @Get(':id')

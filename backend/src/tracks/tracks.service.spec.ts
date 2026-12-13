@@ -36,6 +36,7 @@ describe('TracksService', () => {
     dir = await mkdtemp(join(tmpdir(), 'tracks-'));
     repo = {
       findAll: vi.fn(),
+      findBySize: vi.fn().mockResolvedValue([]),
       findById: vi.fn(),
       create: vi.fn(),
       updateProgress: vi.fn(),
@@ -67,6 +68,52 @@ describe('TracksService', () => {
     );
     expect(result).toMatchObject({ title: 'My Lesson', audioUrl: '/tracks/1/audio' });
     expect(result).not.toHaveProperty('fileName');
+  });
+
+  describe('the same MP3 uploaded again', () => {
+    const mp3 = [0x49, 0x44, 0x33, 0x04];
+
+    async function storedTrack(overrides: Partial<Track> = {}) {
+      await writeFile(join(dir, 'old.mp3'), Uint8Array.from(mp3));
+      const track = makeTrack({ id: 7, title: 'Lesson 7', fileName: 'old.mp3', sizeBytes: 4, ...overrides });
+      repo.findBySize.mockResolvedValue([track]);
+      return track;
+    }
+
+    it('is not stored twice: the track that has it comes back', async () => {
+      await storedTrack({ folderId: 2 });
+      const file = await upload(mp3);
+
+      const result = await service.create(file, { folderId: 3 });
+
+      expect(repo.findBySize).toHaveBeenCalledWith(4);
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled(); // it stays in its own folder
+      expect(existsSync(file.path)).toBe(false);
+      expect(existsSync(join(dir, 'old.mp3'))).toBe(true);
+      expect(result).toMatchObject({ id: 7, title: 'Lesson 7', folderId: 2, duplicate: true, moved: false });
+    });
+
+    it('moves a track without a folder into the folder of the upload', async () => {
+      await storedTrack({ folderId: null });
+      repo.update.mockResolvedValue(true);
+
+      const result = await service.create(await upload(mp3), { folderId: 3 });
+
+      expect(repo.update).toHaveBeenCalledWith(7, { folderId: 3 });
+      expect(result).toMatchObject({ id: 7, folderId: 3, duplicate: true, moved: true });
+    });
+
+    it('stores a different MP3 of the same size', async () => {
+      await storedTrack();
+      repo.create.mockImplementation(async (values: Partial<Track>) => makeTrack({ id: 8, ...values }));
+
+      const result = await service.create(await upload([0x49, 0x44, 0x33, 0x03]));
+
+      expect(repo.create).toHaveBeenCalled();
+      expect(result).toMatchObject({ id: 8 });
+      expect(result).not.toHaveProperty('duplicate');
+    });
   });
 
   it('rejects a file that is not an MP3 and deletes it', async () => {

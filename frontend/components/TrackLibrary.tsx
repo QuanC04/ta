@@ -106,8 +106,12 @@ export function TrackLibrary() {
       <UploadZone
         targetLabel={selectedFolder ? `thư mục "${selectedFolder.name}"` : "Chưa xếp"}
         upload={async (file, onProgress) => {
-          await uploadTrack(file, { folderId: selectedFolder?.id ?? null, onProgress });
+          const track = await uploadTrack(file, { folderId: selectedFolder?.id ?? null, onProgress });
           await reload();
+          if (!track.duplicate) return;
+          if (track.moved) return `Đã có trong "Chưa xếp" (bài "${track.title}"): đã chuyển vào ${selectedFolder ? `thư mục "${selectedFolder.name}"` : "thư mục này"}, không tải thêm.`;
+          const where = folders.find((f) => f.id === track.folderId);
+          return `Đã có trong thư viện: bài "${track.title}" (${where ? `thư mục "${where.name}"` : "Chưa xếp"}), không tải thêm.`;
         }}
       />
 

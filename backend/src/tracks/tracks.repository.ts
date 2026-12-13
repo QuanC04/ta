@@ -15,6 +15,11 @@ export class TracksRepository {
     return this.db.select().from(tracks).orderBy(desc(tracks.createdAt), desc(tracks.id));
   }
 
+  /** Tracks whose MP3 has exactly this many bytes: the only ones an upload can be a copy of. */
+  findBySize(sizeBytes: number): Promise<Track[]> {
+    return this.db.select().from(tracks).where(eq(tracks.sizeBytes, sizeBytes));
+  }
+
   async findById(id: number): Promise<Track | undefined> {
     const [row] = await this.db.select().from(tracks).where(eq(tracks.id, id)).limit(1);
     return row;
