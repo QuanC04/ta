@@ -3,15 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-vendor-assets.mjs",
     "dev": "next dev -p 3001",
+    "prebuild": "node scripts/copy-vendor-assets.mjs",
     "build": "next build",
     "start": "next start -p 3001",
     "lint": "eslint"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "next": "16.5.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

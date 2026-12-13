@@ -1,0 +1,50 @@
+import { Injectable } from '@nestjs/common';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { desc, eq } from 'drizzle-orm';
+import type { Database } from '../db/database.js';
+import { type NewTrack, type Track, tracks } from '../db/schema.js';
+
+export type ProgressChanges = Partial<Pick<Track, 'positionSec' | 'playbackRate' | 'durationSec'>>;
+
+/** All SQL for the tracks table. */
+@Injectable()
+export class TracksRepository {
+  constructor(@InjectDrizzle() private readonly db: Database) {}
+
+  findAll(): Promise<Track[]> {
+    return this.db.select().from(tracks).orderBy(desc(tracks.createdAt), desc(tracks.id));
+  }
+
+  async findById(id: number): Promise<Track | undefined> {
+    const [row] = await this.db.select().from(tracks).where(eq(tracks.id, id)).limit(1);
+    return row;
+  }
+
+  async create(values: NewTrack): Promise<Track> {
+    const [{ id }] = await this.db.insert(tracks).values(values).$returningId();
+    const row = await this.findById(id);
+    if (!row) throw new Error(`Track ${id} vanished right after insert`);
+    return row;
+  }
+
+  /** Returns false when no row has this id. */
+  async updateProgress(id: number, changes: ProgressChanges): Promise<boolean> {
+    const [result] = await this.db
+      .update(tracks)
+      .set({ ...changes, lastPlayedAt: new Date() })
+      .where(eq(tracks.id, id));
+    return result.affectedRows > 0;
+  }
+
+  /** Returns false when no row has this id. */
+  async update(id: number, changes: Partial<Pick<Track, 'title' | 'folderId'>>): Promise<boolean> {
+    const [result] = await this.db.update(tracks).set(changes).where(eq(tracks.id, id));
+    return result.affectedRows > 0;
+  }
+
+  /** Returns false when no row has this id. */
+  async delete(id: number): Promise<boolean> {
+    const [result] = await this.db.delete(tracks).where(eq(tracks.id, id));
+    return result.affectedRows > 0;
+  }
+}

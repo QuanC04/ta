@@ -22,3 +22,5 @@ backend/uploads/
 
 # Next.js generated
 next-env.d.ts
+# Copied from node_modules by frontend/scripts/copy-vendor-assets.mjs
+frontend/public/vendor/

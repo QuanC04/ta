@@ -1,0 +1,71 @@
+/** Word-by-word comparison of what the learner typed with the transcript line. */
+
+export type WordResult =
+  | { kind: "ok"; word: string }
+  /** typed `typed` where the text says `word` */
+  | { kind: "wrong"; word: string; typed: string }
+  | { kind: "missing"; word: string }
+  | { kind: "extra"; typed: string };
+
+export interface DictationResult {
+  words: WordResult[];
+  correct: number;
+  total: number;
+  /** 0-100 */
+  score: number;
+}
+
+/** Words as displayed (with punctuation) and the form they are compared in. */
+function words(text: string): { shown: string; key: string }[] {
+  return text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((shown) => ({
+      shown,
+      key: shown
+        .toLowerCase()
+        .replace(/[’‘]/g, "'")
+        .replace(/[^a-z0-9']/g, ""),
+    }))
+    .filter((w) => w.key);
+}
+
+/**
+ * Longest common subsequence of words, then a walk back that pairs a missing word with
+ * an extra typed word at the same place as one "wrong" word (a misspelling).
+ */
+export function compareDictation(expected: string, typed: string): DictationResult {
+  const a = words(expected);
+  const b = words(typed);
+  const lcs = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = a[i].key === b[j].key ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+
+  const result: WordResult[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i].key === b[j].key) {
+      result.push({ kind: "ok", word: a[i].shown });
+      i++;
+      j++;
+    } else if (i < a.length && j < b.length && lcs[i + 1][j + 1] === lcs[i][j]) {
+      // Skipping one word on each side loses nothing: treat it as a misspelling.
+      result.push({ kind: "wrong", word: a[i].shown, typed: b[j].shown });
+      i++;
+      j++;
+    } else if (j < b.length && (i === a.length || lcs[i][j + 1] >= lcs[i + 1][j])) {
+      result.push({ kind: "extra", typed: b[j].shown });
+      j++;
+    } else {
+      result.push({ kind: "missing", word: a[i].shown });
+      i++;
+    }
+  }
+
+  const correct = result.filter((w) => w.kind === "ok").length;
+  return { words: result, correct, total: a.length, score: a.length ? Math.round((correct / a.length) * 100) : 0 };
+}

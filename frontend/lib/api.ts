@@ -10,6 +10,7 @@ export interface Track {
   durationSec: number | null;
   positionSec: number;
   playbackRate: number;
+  folderId: number | null;
   createdAt: string;
   lastPlayedAt: string | null;
   audioUrl: string;
@@ -32,9 +33,15 @@ export class ApiError extends Error {
 
 const OFFLINE_MESSAGE = `Không kết nối được backend (${API_URL}). Backend đã chạy chưa?`;
 
-function messageFor(status: number, body: unknown): string {
+/** Messages that replace the default ones for some statuses, per call. */
+type StatusMessages = Partial<Record<number, string>>;
+
+function messageFor(status: number, body: unknown, custom?: StatusMessages): string {
+  const own = custom?.[status];
+  if (own) return own;
   if (status === 404) return "Không tìm thấy bài nghe.";
   if (status === 413) return "File quá lớn.";
+  if (status === 409) return "Tên này đã tồn tại.";
   if (status === 415) return "File không phải MP3 hợp lệ.";
   const message = (body as { message?: unknown } | null)?.message;
   if (typeof message === "string") return message;
@@ -42,7 +49,7 @@ function messageFor(status: number, body: unknown): string {
   return `Lỗi máy chủ (${status}).`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, messages?: StatusMessages): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, init);
@@ -51,7 +58,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(messageFor(res.status, body), res.status);
+  if (!res.ok) throw new ApiError(messageFor(res.status, body, messages), res.status);
   return body as T;
 }
 
@@ -65,12 +72,77 @@ export const getTrack = (id: number) => request<Track>(`/tracks/${id}`, { cache:
 
 export const deleteTrack = (id: number) => request<void>(`/tracks/${id}`, { method: "DELETE" });
 
-export const renameTrack = (id: number, title: string) =>
-  request<Track>(`/tracks/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title }),
-  });
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Rename and/or move to a folder (`folderId: null` takes it out of its folder). */
+export const updateTrack = (id: number, changes: { title?: string; folderId?: number | null }) =>
+  request<Track>(`/tracks/${id}`, json("PATCH", changes));
+
+// --- Folders -------------------------------------------------------------------
+
+export interface Folder {
+  id: number;
+  name: string;
+  level: string | null;
+  trackCount: number;
+  createdAt: string;
+}
+
+export const listFolders = () => request<Folder[]>("/folders", { cache: "no-store" });
+
+export const createFolder = (name: string, level?: string) =>
+  request<Folder>("/folders", json("POST", { name, level: level || null }));
+
+export const updateFolder = (id: number, changes: { name?: string; level?: string | null }) =>
+  request<Folder>(`/folders/${id}`, json("PATCH", changes));
+
+export const deleteFolder = (id: number) => request<void>(`/folders/${id}`, { method: "DELETE" });
+
+// --- Bookmarks -----------------------------------------------------------------
+
+export interface Bookmark {
+  id: number;
+  trackId: number;
+  timeSec: number;
+  note: string;
+  createdAt: string;
+}
+
+export const listBookmarks = (trackId: number) =>
+  request<Bookmark[]>(`/tracks/${trackId}/bookmarks`, { cache: "no-store" });
+
+export const createBookmark = (trackId: number, timeSec: number, note = "") =>
+  request<Bookmark>(`/tracks/${trackId}/bookmarks`, json("POST", { timeSec, note }));
+
+export const updateBookmark = (id: number, changes: { timeSec?: number; note?: string }) =>
+  request<Bookmark>(`/bookmarks/${id}`, json("PATCH", changes));
+
+export const deleteBookmark = (id: number) => request<void>(`/bookmarks/${id}`, { method: "DELETE" });
+
+// --- Waveform ------------------------------------------------------------------
+
+export interface StoredWaveform {
+  pointsPerSec: number;
+  /** base64, one byte (0-255) per point */
+  peaks: string;
+}
+
+/** null when the waveform has not been computed yet. */
+export async function getWaveform(trackId: number): Promise<StoredWaveform | null> {
+  try {
+    return await request<StoredWaveform>(`/tracks/${trackId}/waveform`, { cache: "no-store" });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export const saveWaveform = (trackId: number, data: StoredWaveform) =>
+  request<StoredWaveform>(`/tracks/${trackId}/waveform`, json("PUT", data));
 
 /** keepalive lets the request finish while the page is closing. */
 export const saveProgress = (id: number, changes: ProgressUpdate, keepalive = false) =>
@@ -82,10 +154,15 @@ export const saveProgress = (id: number, changes: ProgressUpdate, keepalive = fa
   });
 
 /** Uploads with XMLHttpRequest, which (unlike fetch) reports upload progress. */
-export function uploadTrack(file: File, onProgress?: (fraction: number) => void): Promise<Track> {
+export function uploadTrack(
+  file: File,
+  options: { folderId?: number | null; onProgress?: (fraction: number) => void } = {},
+): Promise<Track> {
+  const { folderId, onProgress } = options;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const form = new FormData();
+    if (folderId) form.append("folderId", String(folderId));
     form.append("file", file);
 
     xhr.open("POST", `${API_URL}/tracks`);
@@ -101,3 +178,234 @@ export function uploadTrack(file: File, onProgress?: (fraction: number) => void)
     xhr.send(form);
   });
 }
+
+// --- Transcripts ---------------------------------------------------------------
+
+export interface TranscriptLine {
+  speaker: string | null;
+  text: string;
+  /** null until the line is synced with the audio */
+  startSec: number | null;
+  endSec: number | null;
+}
+
+export interface Transcript {
+  trackId: number;
+  /** where the text came from in the book, e.g. "CD1 Track 3" */
+  label: string | null;
+  updatedAt: string;
+  lines: (TranscriptLine & { position: number })[];
+}
+
+export interface TranscriptSummary {
+  trackId: number;
+  label: string | null;
+  lineCount: number;
+  syncedCount: number;
+}
+
+export const listTranscriptSummaries = () => request<TranscriptSummary[]>("/transcripts", { cache: "no-store" });
+
+/** null when the track has no transcript yet. */
+export async function getTranscript(trackId: number): Promise<Transcript | null> {
+  try {
+    return await request<Transcript>(`/tracks/${trackId}/transcript`, { cache: "no-store" });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export const saveTranscript = (trackId: number, label: string | null, lines: TranscriptLine[]) =>
+  request<Transcript>(`/tracks/${trackId}/transcript`, json("PUT", { label, lines }));
+
+export const deleteTranscript = (trackId: number) =>
+  request<void>(`/tracks/${trackId}/transcript`, { method: "DELETE" });
+
+// --- Folder documents (PDF read-outs) ----------------------------------------------
+
+export interface DocumentPage {
+  page: number;
+  source: "text" | "ocr";
+  lines: string[];
+}
+
+/** Lines from `start` (counted over all pages) up to the next segment's start. */
+export interface DocumentSegment {
+  start: number;
+  trackId: number | null;
+  skip: boolean;
+  label: string | null;
+}
+
+export interface DocumentContent {
+  pages: DocumentPage[];
+  segments: DocumentSegment[];
+}
+
+export interface FolderDocumentSummary {
+  id: number;
+  folderId: number;
+  fileName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FolderDocument extends FolderDocumentSummary {
+  content: DocumentContent;
+}
+
+export const listFolderDocuments = (folderId: number) =>
+  request<FolderDocumentSummary[]>(`/folders/${folderId}/documents`, { cache: "no-store" });
+
+export const createFolderDocument = (folderId: number, fileName: string, content: DocumentContent) =>
+  request<FolderDocument>(`/folders/${folderId}/documents`, json("POST", { fileName, content }));
+
+export const getFolderDocument = (id: number) => request<FolderDocument>(`/documents/${id}`, { cache: "no-store" });
+
+export const updateFolderDocument = (id: number, content: DocumentContent) =>
+  request<FolderDocument>(`/documents/${id}`, json("PUT", { content }));
+
+export const deleteFolderDocument = (id: number) => request<void>(`/documents/${id}`, { method: "DELETE" });
+
+// --- Stats ---------------------------------------------------------------------
+
+export interface Stats {
+  today: string;
+  todaySec: number;
+  totalSec: number;
+  activeDays: number;
+  currentStreak: number;
+  bestStreak: number;
+  days: { day: string; seconds: number }[];
+  topTracks: { trackId: number; title: string; seconds: number }[];
+}
+
+/** The learner's local calendar day, "YYYY-MM-DD". */
+export function localDay(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export const getStats = () => request<Stats>(`/stats?today=${localDay()}`, { cache: "no-store" });
+
+export const recordListening = (trackId: number, seconds: number, keepalive = false) =>
+  request<void>("/stats/listening", {
+    ...json("POST", { trackId, day: localDay(), seconds }),
+    keepalive,
+  });
+
+// --- Vocabulary (flashcards) -------------------------------------------------
+
+export interface Deck {
+  id: number;
+  name: string;
+  trackId: number | null;
+  trackTitle: string | null;
+  cardCount: number;
+  newCount: number;
+  dueCount: number;
+  createdAt: string;
+}
+
+export interface CardFields {
+  word: string;
+  phonetic: string;
+  meaning: string;
+  example: string;
+  note: string;
+}
+
+export interface Card extends CardFields {
+  id: number;
+  deckId: number;
+  deckName: string;
+  trackId: number | null;
+  clipStartSec: number | null;
+  clipEndSec: number | null;
+  ease: number;
+  intervalDays: number;
+  repetitions: number;
+  lapses: number;
+  /** Local day the card is due again; null for a new card. */
+  dueDay: string | null;
+  createdAt: string;
+}
+
+export type Rating = "again" | "hard" | "good" | "easy";
+
+export interface ReviewQueueCard extends Card {
+  /** Days until the next review for each answer. */
+  preview: Record<Rating, number>;
+}
+
+export interface ReviewQueue {
+  today: string;
+  dueCount: number;
+  newCount: number;
+  newTotal: number;
+  cards: ReviewQueueCard[];
+}
+
+export interface NewCard extends Partial<CardFields> {
+  deckId: number;
+  word: string;
+  trackId?: number | null;
+  clipStartSec?: number | null;
+  clipEndSec?: number | null;
+}
+
+export interface ImportResult {
+  added: number;
+  duplicates: number;
+  invalid: number;
+}
+
+const DECK_MESSAGES: StatusMessages = { 404: "Không tìm thấy bộ thẻ.", 409: "Đã có bộ thẻ tên này." };
+const CARD_MESSAGES: StatusMessages = { 404: "Không tìm thấy thẻ hoặc bộ thẻ.", 409: "Từ này đã có trong bộ thẻ." };
+
+export const listDecks = () => request<Deck[]>(`/decks?today=${localDay()}`, { cache: "no-store" });
+
+export const getDeck = (id: number) =>
+  request<Deck>(`/decks/${id}?today=${localDay()}`, { cache: "no-store" }, DECK_MESSAGES);
+
+export const createDeck = (name: string, trackId: number | null = null) =>
+  request<{ id: number; name: string; trackId: number | null }>("/decks", json("POST", { name, trackId }), DECK_MESSAGES);
+
+export const updateDeck = (id: number, changes: { name?: string; trackId?: number | null }) =>
+  request<void>(`/decks/${id}`, json("PATCH", changes), DECK_MESSAGES);
+
+export const deleteDeck = (id: number) => request<void>(`/decks/${id}`, { method: "DELETE" }, DECK_MESSAGES);
+
+export const listDeckCards = (deckId: number) =>
+  request<Card[]>(`/decks/${deckId}/cards`, { cache: "no-store" }, DECK_MESSAGES);
+
+export const listTrackCards = (trackId: number) =>
+  request<Card[]>(`/cards?trackId=${trackId}`, { cache: "no-store" });
+
+export const createCard = (card: NewCard) => request<Card>("/cards", json("POST", card), CARD_MESSAGES);
+
+export const updateCard = (id: number, changes: Partial<Omit<NewCard, "word">> & { word?: string }) =>
+  request<Card>(`/cards/${id}`, json("PATCH", changes), CARD_MESSAGES);
+
+export const deleteCard = (id: number) => request<void>(`/cards/${id}`, { method: "DELETE" }, CARD_MESSAGES);
+
+export const getReviewQueue = (deckId?: number) =>
+  request<ReviewQueue>(
+    `/review?today=${localDay()}${deckId ? `&deckId=${deckId}` : ""}`,
+    { cache: "no-store" },
+    DECK_MESSAGES,
+  );
+
+export const reviewCard = (id: number, rating: Rating) =>
+  request<Card>(`/cards/${id}/review`, json("POST", { rating, day: localDay() }), CARD_MESSAGES);
+
+export const importDeckCsv = (deckId: number, csv: string) =>
+  request<ImportResult>(`/decks/${deckId}/import`, json("POST", { csv }), {
+    ...DECK_MESSAGES,
+    413: "File quá lớn (tối đa khoảng 1 MB).",
+    400: "File không có thẻ nào (cần ít nhất cột từ).",
+  });
+
+/** Plain link: the server answers with a CSV attachment. */
+export const deckExportUrl = (deckId: number) => `${API_URL}/decks/${deckId}/export`;

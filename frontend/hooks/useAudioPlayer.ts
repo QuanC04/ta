@@ -40,11 +40,37 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
   const [error, setError] = useState<string | null>(null);
 
   const loopRef = useRef(loop);
+  /** When set, playback pauses on reaching this time (one line, auto-pause per line). */
+  const pauseAtRef = useRef<number | null>(null);
   const initial = useRef({ position: initialPosition, rate: roundRate(initialRate), onDuration });
 
   useEffect(() => {
     loopRef.current = loop;
   }, [loop]);
+
+  /**
+   * A-B jump and planned pause. Called every frame while playing (precise) and on every
+   * timeupdate: browsers barely run animation frames in a background tab, but timeupdate
+   * keeps firing ~4 times a second, so a loop or a pause still happens there.
+   */
+  const checkStops = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || audio.paused) return;
+    const { a, b, enabled, repeat, played } = loopRef.current;
+    if (enabled && a !== null && b !== null && audio.currentTime >= b) {
+      if (played < repeat) {
+        audio.currentTime = a;
+        setLoop((l) => ({ ...l, played: l.played + 1 }));
+      } else {
+        setLoop((l) => ({ ...l, enabled: false, played: 1 })); // done: play on past B
+      }
+    }
+    const pauseAt = pauseAtRef.current;
+    if (pauseAt !== null && audio.currentTime >= pauseAt) {
+      pauseAtRef.current = null;
+      audio.pause();
+    }
+  }, []);
 
   // Wire the element's events once.
   useEffect(() => {
@@ -69,7 +95,10 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
     };
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
-    const onTime = () => setCurrentTime(audio.currentTime);
+    const onTime = () => {
+      checkStops();
+      setCurrentTime(audio.currentTime);
+    };
     const onRate = () => setRateState(roundRate(audio.playbackRate));
     const onVolume = () => {
       setVolumeState(audio.volume);
@@ -100,7 +129,7 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
       audio.removeEventListener("volumechange", onVolume);
       audio.removeEventListener("error", onError);
     };
-  }, []);
+  }, [checkStops]);
 
   // While playing, check every frame: smooth time display and an A-B jump that lands on time
   // (timeupdate alone fires only ~4 times a second).
@@ -110,22 +139,14 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
     const tick = () => {
       const audio = audioRef.current;
       if (audio) {
-        const { a, b, enabled, repeat, played } = loopRef.current;
-        if (enabled && a !== null && b !== null && audio.currentTime >= b) {
-          if (played < repeat) {
-            audio.currentTime = a;
-            setLoop((l) => ({ ...l, played: l.played + 1 }));
-          } else {
-            setLoop((l) => ({ ...l, enabled: false, played: 1 })); // done: play on past B
-          }
-        }
+        checkStops();
         setCurrentTime((t) => (Math.abs(t - audio.currentTime) > 0.03 ? audio.currentTime : t));
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [playing, checkStops]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
@@ -203,6 +224,23 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
 
   const clearLoop = useCallback(() => setLoop((l) => ({ ...EMPTY_LOOP, repeat: l.repeat })), []);
 
+  /** Pause on reaching `time` (null: no planned stop). */
+  const setPauseAt = useCallback((time: number | null) => {
+    pauseAtRef.current = time;
+  }, []);
+
+  /** Play from `start` and pause at `end`: one transcript line. */
+  const playRange = useCallback(
+    (start: number, end: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      seekTo(start);
+      pauseAtRef.current = end;
+      audio.play().catch(() => setError("Trình duyệt chặn phát âm thanh, hãy bấm nút Phát."));
+    },
+    [seekTo],
+  );
+
   const setRepeat = useCallback((repeat: number) => setLoop((l) => ({ ...l, repeat, played: 1 })), []);
 
   return {
@@ -222,6 +260,8 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
       toggleLoop,
       clearLoop,
       setRepeat,
+      setPauseAt,
+      playRange,
     },
   };
 }

@@ -1,10 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAudioPlayer } from "@/hooks/useAudioPlayer";
+import { useBookmarks } from "@/hooks/useBookmarks";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { useListeningTimer } from "@/hooks/useListeningTimer";
+import { useTranscript } from "@/hooks/useTranscript";
+import { useWaveform } from "@/hooks/useWaveform";
 import { formatPreciseTime, formatRate } from "@/lib/format";
-import { RATE_STEP, REPEAT_OPTIONS, SEEK_LARGE_SEC, SEEK_SMALL_SEC } from "@/lib/shortcuts";
+import {
+  CLIP_AFTER_SEC,
+  CLIP_BEFORE_SEC,
+  DEFAULT_WAVEFORM_ZOOM,
+  RATE_STEP,
+  REPEAT_OPTIONS,
+  SEEK_LARGE_SEC,
+  SEEK_SMALL_SEC,
+  WAVEFORM_ZOOMS,
+  type WaveformZoom,
+} from "@/lib/shortcuts";
+import { lineAt, withLineEnds } from "@/lib/transcript";
+import { BookmarksPanel } from "./player/BookmarksPanel";
+import { TrackWordsPanel, type WordDraft } from "./player/TrackWordsPanel";
+import { TranscriptPanel } from "./player/TranscriptPanel";
+import { Waveform } from "./player/Waveform";
 import { ProgressBar } from "./ProgressBar";
 import { ShortcutHelp } from "./ShortcutHelp";
 
@@ -14,6 +33,8 @@ export interface PlaybackSnapshot {
 }
 
 interface AudioPlayerProps {
+  trackId: number;
+  trackTitle: string;
   src: string;
   initialPosition?: number;
   initialRate?: number;
@@ -25,11 +46,113 @@ interface AudioPlayerProps {
 const SAVE_EVERY_MS = 5000;
 const RATE_PRESETS = [0.5, 0.75, 0.9, 1, 1.25, 1.5];
 
-export function AudioPlayer({ src, initialPosition, initialRate, onDuration, onSave }: AudioPlayerProps) {
+const zoomLabel = (zoom: WaveformZoom) => (zoom === "full" ? "Toàn bài" : `${zoom}s`);
+
+export function AudioPlayer({
+  trackId,
+  trackTitle,
+  src,
+  initialPosition,
+  initialRate,
+  onDuration,
+  onSave,
+}: AudioPlayerProps) {
   const { audioRef, state, actions } = useAudioPlayer({ initialPosition, initialRate, onDuration });
   const { playing, currentTime, duration, rate, volume, muted, loop, error } = state;
+  const marks = useBookmarks(trackId);
+  const waveform = useWaveform(trackId, src);
+  const [zoom, setZoom] = useState<WaveformZoom>(DEFAULT_WAVEFORM_ZOOM);
+  const [focusBookmarkId, setFocusBookmarkId] = useState<number | null>(null);
   const [flash, setFlash] = useState<{ text: string; id: number } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const bookmarkTimes = marks.bookmarks.map((b) => b.timeSec);
+  const transcript = useTranscript(trackId);
+  const lines = useMemo(
+    () => (transcript.status === "ready" ? withLineEnds(transcript.transcript.lines, duration || null) : []),
+    [transcript, duration],
+  );
+  const currentLine = lineAt(lines, currentTime);
+  const [autoPause, setAutoPause] = useState(false);
+  const [wordDraft, setWordDraft] = useState<WordDraft | null>(null);
+  useListeningTimer(trackId, playing);
+
+  // Auto-pause: plan a stop at the end of the line being played. (setPauseAt is stable;
+  // the actions object is not, so it must not be a dependency.)
+  const { setPauseAt } = actions;
+  useEffect(() => {
+    if (!autoPause) setPauseAt(null);
+  }, [autoPause, setPauseAt]);
+  useEffect(() => {
+    if (autoPause && currentLine >= 0) setPauseAt(lines[currentLine].endSec);
+  }, [autoPause, currentLine, lines, setPauseAt]);
+
+  /**
+   * P: the line playing now, or the one just heard. Paused right after a line start means
+   * playback stopped at the end of the previous line (auto-pause): replay that one.
+   */
+  const replayLine = () => {
+    const audio = audioRef.current;
+    const t = audio?.currentTime ?? 0;
+    const justStopped = audio?.paused && currentLine > 0 && t - (lines[currentLine].startSec ?? 0) < 0.5;
+    const index = justStopped
+      ? currentLine - 1
+      : currentLine >= 0
+        ? currentLine
+        : lines.findLastIndex((l) => l.endSec !== null && l.endSec <= t + 0.05);
+    const line = lines[index];
+    if (line?.startSec == null || line.endSec == null) return;
+    actions.playRange(line.startSec, line.endSec);
+    show(`↺ Câu ${index + 1}`);
+  };
+
+  /**
+   * V: a new card from what is on screen. The word is the selected text; the example and the
+   * clip are the transcript line the selection is in, else the line playing, else the last
+   * seconds of sound.
+   */
+  const captureDraft = (): WordDraft => {
+    const selection = window.getSelection();
+    const word = (selection?.toString() ?? "").trim().split("\n")[0].slice(0, 200);
+    const anchor = selection?.anchorNode;
+    const lineEl = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest<HTMLElement>("[data-line]");
+    const index = lineEl ? Number(lineEl.dataset.line) : currentLine;
+    const line = lines[index];
+    const t = audioRef.current?.currentTime ?? 0;
+    const timed = line?.startSec != null && line.endSec != null;
+    return {
+      id: Date.now(),
+      word,
+      example: line?.text ?? "",
+      clipStartSec: timed ? line.startSec! : Math.max(0, t - CLIP_BEFORE_SEC),
+      clipEndSec: timed ? line.endSec! : t + CLIP_AFTER_SEC,
+    };
+  };
+
+  const openWordForm = () => {
+    audioRef.current?.pause(); // typing the meaning needs quiet
+    setWordDraft(captureDraft());
+  };
+
+  const addBookmark = async () => {
+    const t = audioRef.current?.currentTime ?? 0;
+    const created = await marks.add(t);
+    if (created) {
+      setFocusBookmarkId(created.id);
+      show(`🔖 ${formatPreciseTime(created.timeSec)}`);
+    }
+  };
+
+  const jumpBookmark = (direction: -1 | 1) => {
+    const t = audioRef.current?.currentTime ?? 0;
+    // Going back skips a bookmark we are just past, so repeated presses keep moving.
+    const target =
+      direction < 0
+        ? [...bookmarkTimes].reverse().find((b) => b < t - 0.5)
+        : bookmarkTimes.find((b) => b > t + 0.05);
+    if (target === undefined) return;
+    actions.seekTo(target);
+    show(`🔖 ${formatPreciseTime(target)}`);
+  };
 
   const show = useCallback((text: string) => setFlash({ text, id: Date.now() }), []);
   useEffect(() => {
@@ -145,6 +268,37 @@ export function AudioPlayer({ src, initialPosition, initialRate, onDuration, onS
         case "C":
           actions.clearLoop();
           return true;
+        case "n":
+        case "N":
+          void addBookmark();
+          return true;
+        case ",":
+          jumpBookmark(-1);
+          return true;
+        case ".":
+          jumpBookmark(1);
+          return true;
+        case "z":
+        case "Z": {
+          const next = WAVEFORM_ZOOMS[(WAVEFORM_ZOOMS.indexOf(zoom) + 1) % WAVEFORM_ZOOMS.length];
+          setZoom(next);
+          show(zoomLabel(next));
+          return true;
+        }
+        case "t":
+        case "T":
+          if (!lines.some((l) => l.startSec !== null)) return false;
+          setAutoPause((v) => !v);
+          show(autoPause ? "Tắt tự dừng" : "Tự dừng sau mỗi câu");
+          return true;
+        case "p":
+        case "P":
+          replayLine();
+          return true;
+        case "v":
+        case "V":
+          openWordForm();
+          return true;
         case "?":
           setShowHelp((v) => !v);
           return true;
@@ -181,12 +335,46 @@ export function AudioPlayer({ src, initialPosition, initialRate, onDuration, onS
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
 
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-zinc-500">
+            {waveform.status === "computing" && "Đang tạo dạng sóng (chỉ lần đầu)…"}
+            {waveform.status === "loading" && "Đang tải dạng sóng…"}
+            {waveform.status === "unavailable" && waveform.reason}
+          </span>
+          {waveform.status === "ready" && (
+            <div className="flex items-center gap-1" title="Phím Z">
+              {WAVEFORM_ZOOMS.map((z) => (
+                <Chip key={z} active={zoom === z} onClick={() => setZoom(z)}>
+                  {zoomLabel(z)}
+                </Chip>
+              ))}
+            </div>
+          )}
+        </div>
+        {waveform.status === "ready" && duration > 0 && (
+          <Waveform
+            peaks={waveform.peaks}
+            pointsPerSec={waveform.pointsPerSec}
+            duration={duration}
+            currentTime={currentTime}
+            zoom={zoom}
+            loopA={loop.a}
+            loopB={loop.b}
+            loopEnabled={loop.enabled}
+            bookmarkTimes={bookmarkTimes}
+            onSeek={actions.seekTo}
+          />
+        )}
+      </div>
+
       <ProgressBar
         currentTime={currentTime}
         duration={duration}
         loopA={loop.a}
         loopB={loop.b}
         loopEnabled={loop.enabled}
+        bookmarkTimes={bookmarkTimes}
         onSeek={actions.seekTo}
       />
 
@@ -223,6 +411,28 @@ export function AudioPlayer({ src, initialPosition, initialRate, onDuration, onS
           +{SEEK_LARGE_SEC}s
         </ControlButton>
       </div>
+
+      <TranscriptPanel
+        trackId={trackId}
+        transcript={transcript}
+        lines={lines}
+        currentTime={currentTime}
+        autoPause={autoPause}
+        onToggleAutoPause={() => setAutoPause((v) => !v)}
+        seekTo={actions.seekTo}
+        playRange={actions.playRange}
+        audioRef={audioRef}
+        loop={loop}
+      />
+
+      <TrackWordsPanel
+        trackId={trackId}
+        trackTitle={trackTitle}
+        draft={wordDraft}
+        captureDraft={captureDraft}
+        onDraft={setWordDraft}
+        playRange={actions.playRange}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         {/* Speed */}
@@ -283,6 +493,17 @@ export function AudioPlayer({ src, initialPosition, initialRate, onDuration, onS
           </div>
         </Panel>
       </div>
+
+      <BookmarksPanel
+        bookmarks={marks.bookmarks}
+        error={marks.error}
+        currentTime={currentTime}
+        focusId={focusBookmarkId}
+        onAdd={() => void addBookmark()}
+        onSeek={actions.seekTo}
+        onNote={(id, note) => void marks.setNote(id, note)}
+        onRemove={(id) => void marks.remove(id)}
+      />
 
       <div>
         <button

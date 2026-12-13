@@ -22,3 +22,21 @@ export function formatBytes(bytes: number): string {
 export function formatRate(rate: number): string {
   return `${Number(rate.toFixed(2))}x`;
 }
+
+/** Study time in words: "45 giây", "12 phút", "1 giờ 5 phút". */
+export function formatDuration(seconds: number): string {
+  const s = Math.round(seconds);
+  if (s < 60) return `${s} giây`;
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) return `${minutes} phút`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} giờ ${m} phút` : `${h} giờ`;
+}
+
+/** "T7 12/12" for a "YYYY-MM-DD" day. */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const weekday = new Date(y, m - 1, d).getDay();
+  return `${weekday === 0 ? "CN" : `T${weekday + 1}`} ${d}/${m}`;
+}

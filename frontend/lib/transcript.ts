@@ -1,0 +1,207 @@
+/** Turning raw text (subtitles, plain text, PDF / OCR lines) into transcript lines. */
+
+import type { DocumentSegment, TranscriptLine } from "./api";
+
+/** Speaking speed used to guess which MP3 a block of text belongs to. */
+export const WORDS_PER_MINUTE = 150;
+
+const TIME = String.raw`(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})`;
+const CUE_TIME = new RegExp(`^\\s*${TIME}\\s*-->\\s*${TIME}`);
+
+function toSeconds(h: string | undefined, m: string, s: string, ms: string): number {
+  return Number(h ?? 0) * 3600 + Number(m) * 60 + Number(s) + Number(ms.padEnd(3, "0")) / 1000;
+}
+
+/** Splits "Name: text" or a WebVTT voice tag "<v Name>text". */
+function speakerOf(text: string): { speaker: string | null; text: string } {
+  const voice = text.match(/^<v(?:\.[^\s>]*)?\s+([^>]+)>(.*)$/);
+  if (voice) return { speaker: voice[1].trim(), text: voice[2].replace(/<\/v>/g, "").trim() };
+  const named = text.match(/^([A-Z][A-Za-z'.-]{0,30}):\s+(.+)$/);
+  if (named) return { speaker: named[1], text: named[2] };
+  return { speaker: null, text };
+}
+
+/** Reads .srt or .vtt: one transcript line per cue, with its start and end. */
+export function parseSubtitles(source: string): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  for (const block of source.replace(/\r/g, "").split(/\n{2,}/)) {
+    const rows = block.split("\n");
+    const timeRow = rows.findIndex((r) => CUE_TIME.test(r));
+    if (timeRow < 0) continue; // header, NOTE or STYLE block
+    const m = rows[timeRow].match(CUE_TIME)!;
+    const raw = rows
+      .slice(timeRow + 1)
+      .join(" ")
+      .replace(/<(?!v[\s.])[^>]+>/g, "") // drop styling tags but keep voice tags
+      .trim();
+    if (!raw) continue;
+    lines.push({
+      ...speakerOf(raw),
+      startSec: toSeconds(m[1], m[2], m[3], m[4]),
+      endSec: toSeconds(m[5], m[6], m[7], m[8]),
+    });
+  }
+  return lines;
+}
+
+export function isSubtitleFile(name: string): boolean {
+  return /\.(srt|vtt)$/i.test(name);
+}
+
+// --- Headings (where one track's script starts) -----------------------------------------
+
+const HEADING =
+  /^\s*((?:CD\s*\d+\s*[-–.]?\s*)?(?:Track|Audio|Recording|Listening|Script|Audioscript|Conversation|Part|Section)\s*\d+(?:[.:]\d+)?)\s*$/i;
+
+/** "CD1 Track 3" for a heading line, null for any other line. */
+export function headingOf(line: string): string | null {
+  const m = line.match(HEADING);
+  return m ? m[1].replace(/\s+/g, " ").trim() : null;
+}
+
+/**
+ * One segment per heading. Text before the first heading (answer keys, instructions)
+ * becomes a segment that is skipped by default.
+ */
+export function autoSegments(lines: readonly string[]): DocumentSegment[] {
+  const segments: DocumentSegment[] = [];
+  lines.forEach((line, i) => {
+    const label = headingOf(line);
+    if (label) segments.push({ start: i, trackId: null, skip: false, label });
+  });
+  if (segments.length === 0 || segments[0].start > 0) {
+    segments.unshift({ start: 0, trackId: null, skip: segments.length > 0, label: null });
+  }
+  return segments;
+}
+
+/** The lines of segment `index`: from its start to the next segment's start. */
+export function segmentLines(lines: readonly string[], segments: readonly DocumentSegment[], index: number): string[] {
+  const end = index + 1 < segments.length ? segments[index + 1].start : lines.length;
+  return lines.slice(segments[index].start, end);
+}
+
+// --- Speaker turns ---------------------------------------------------------------
+
+/** Words that often start a line but are never speaker labels. */
+const NOT_SPEAKERS = new Set(
+  (
+    "I OK Ok Yes No Well So But And Or The Oh Right Fine Great Sure Good Really Mm Hmm Um Er Hi Hello " +
+    "Wow Ah We You He She It They That This There What How Where When Why Who Do Does Did Is Are Was " +
+    "Can Could Would Will Let Thanks Thank Please Now Then Just Actually Yeah Okay Not My Our Your Any " +
+    "All In On At For To Of With From If As An"
+  ).split(" "),
+);
+
+const LEAD = /^([A-Z][A-Za-z'-]{0,19})(:?)\s+(\S.*)$/;
+
+/**
+ * Finds the speaker labels of a dialogue:
+ * - any word followed by a colon ("D: OK");
+ * - a name opening a line ("Amanda Dubai Palm...") when it opens two or more lines, or
+ *   when its initial is used as a label too (books write "Amanda" once, then "A");
+ * - single capitals ("A", "L") that are initials of those names, or that open three or
+ *   more lines when no names are known.
+ */
+export function detectSpeakers(lines: readonly string[]): Set<string> {
+  const colonWords = new Set<string>();
+  const names = new Map<string, number>();
+  const initials = new Map<string, number>();
+  for (const line of lines) {
+    const m = line.trim().match(LEAD);
+    if (!m || NOT_SPEAKERS.has(m[1])) continue;
+    const [, word, colon] = m;
+    if (colon) colonWords.add(word);
+    const counts = word.length === 1 ? initials : names;
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+  const speakers = new Set(colonWords);
+  for (const [name, count] of names) {
+    if (count >= 2 || (initials.get(name[0]) ?? 0) >= 2) speakers.add(name);
+  }
+  const nameInitials = new Set([...speakers].filter((s) => s.length > 1).map((s) => s[0]));
+  for (const [letter, count] of initials) {
+    if (nameInitials.has(letter) || (speakers.size === 0 && count >= 3)) speakers.add(letter);
+  }
+  return speakers;
+}
+
+/** Replaces an initial ("A") by the only name that starts with it ("Amanda"). */
+function fullName(speaker: string, speakers: Set<string>): string {
+  if (speaker.length !== 1) return speaker;
+  const names = [...speakers].filter((s) => s.length > 1 && s[0] === speaker);
+  return names.length === 1 ? names[0] : speaker;
+}
+
+/** Splits text after . ! ? when the next sentence starts with a capital or a quote. */
+export function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+(?=["“'A-Z0-9])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Plain lines → transcript lines. A dialogue gives one line per speaker turn, with the
+ * lines that were wrapped by the page joined back; a monologue gives one line per sentence.
+ * Heading lines ("CD1 Track 3") are dropped.
+ */
+export function linesToTranscript(raw: readonly string[]): TranscriptLine[] {
+  const lines = raw.map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l && !headingOf(l));
+  const speakers = detectSpeakers(lines);
+  const blank = { startSec: null, endSec: null };
+
+  if (speakers.size === 0) {
+    return splitSentences(lines.join(" ")).map((text) => ({ speaker: null, text, ...blank }));
+  }
+
+  const turns: TranscriptLine[] = [];
+  for (const line of lines) {
+    const m = line.match(LEAD);
+    if (m && speakers.has(m[1])) {
+      turns.push({ speaker: fullName(m[1], speakers), text: m[3].trim(), ...blank });
+    } else if (turns.length > 0) {
+      turns[turns.length - 1].text += ` ${line}`;
+    } else {
+      turns.push({ speaker: null, text: line, ...blank });
+    }
+  }
+  return turns;
+}
+
+export function wordCount(lines: readonly string[]): number {
+  return lines.join(" ").split(/\s+/).filter(Boolean).length;
+}
+
+/** Expected length of a block of text read aloud, in seconds. */
+export function estimatedSeconds(lines: readonly string[]): number {
+  return (wordCount(lines) / WORDS_PER_MINUTE) * 60;
+}
+
+/** How far a track's duration is from the expected one: 0 is a perfect fit. */
+export function lengthMismatch(lines: readonly string[], durationSec: number | null): number {
+  if (!durationSec) return Infinity;
+  return Math.abs(estimatedSeconds(lines) - durationSec) / durationSec;
+}
+
+/** Seconds played when previewing a track to see which script it matches. */
+export const PREVIEW_SEC = 10;
+
+/**
+ * Fills in line ends before saving: a line ends where the next timed line starts (or at
+ * the end of the track), unless it already ends earlier (a pause, from subtitles).
+ */
+export function withLineEnds(lines: readonly TranscriptLine[], durationSec: number | null): TranscriptLine[] {
+  return lines.map((line, i) => {
+    if (line.startSec === null) return { ...line, endSec: null };
+    const next = lines.slice(i + 1).find((l) => l.startSec !== null)?.startSec ?? durationSec ?? null;
+    const limit = next !== null && next > line.startSec ? next : null;
+    const end = line.endSec !== null && line.endSec > line.startSec ? line.endSec : null;
+    return { ...line, endSec: end !== null && limit !== null ? Math.min(end, limit) : (end ?? limit) };
+  });
+}
+
+/** Index of the line playing at `time`, or -1. Lines must have their ends filled in. */
+export function lineAt(lines: readonly TranscriptLine[], time: number): number {
+  return lines.findIndex((l) => l.startSec !== null && l.endSec !== null && time >= l.startSec && time < l.endSec);
+}

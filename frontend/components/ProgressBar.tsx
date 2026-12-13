@@ -9,6 +9,7 @@ interface ProgressBarProps {
   loopA: number | null;
   loopB: number | null;
   loopEnabled: boolean;
+  bookmarkTimes?: number[];
   onSeek: (time: number) => void;
 }
 
@@ -16,7 +17,15 @@ interface ProgressBarProps {
  * Click or drag to seek. Not an <input type="range">, so arrow keys stay with the
  * global shortcuts instead of being handled twice.
  */
-export function ProgressBar({ currentTime, duration, loopA, loopB, loopEnabled, onSeek }: ProgressBarProps) {
+export function ProgressBar({
+  currentTime,
+  duration,
+  loopA,
+  loopB,
+  loopEnabled,
+  bookmarkTimes = [],
+  onSeek,
+}: ProgressBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [dragTime, setDragTime] = useState<number | null>(null);
@@ -65,6 +74,13 @@ export function ProgressBar({ currentTime, duration, loopA, loopB, loopEnabled, 
           )}
           <div className="absolute inset-y-0 left-0 bg-indigo-600 dark:bg-indigo-400" style={{ width: pct(shown) }} />
         </div>
+        {bookmarkTimes.map((t) => (
+          <div
+            key={t}
+            className="pointer-events-none absolute top-0.5 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-rose-600"
+            style={{ left: pct(t) }}
+          />
+        ))}
         <div
           className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600 shadow ring-2 ring-white transition-transform group-hover:scale-110 dark:bg-indigo-400 dark:ring-zinc-900"
           style={{ left: pct(shown) }}

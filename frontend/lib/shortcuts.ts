@@ -6,6 +6,16 @@ export const RATE_MIN = 0.5;
 export const RATE_MAX = 2;
 export const REPEAT_OPTIONS = [1, 3, 5, Infinity] as const;
 
+/** Waveform view: whole track, or a window of N seconds that follows playback. */
+export type WaveformZoom = "full" | number;
+export const WAVEFORM_ZOOMS: WaveformZoom[] = ["full", 30, 10];
+export const DEFAULT_WAVEFORM_ZOOM: WaveformZoom = 30;
+
+/** Syncing a transcript: Enter is pressed a little after a line starts, so the mark is moved back. */
+export const SYNC_REACTION_SEC = 0.25;
+/** Step of the fine adjustment of a line's start (buttons and the , / . keys). */
+export const SYNC_NUDGE_SEC = 0.1;
+
 /** Shown in the help panel; keep in sync with docs/PROJECT.md. */
 export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${SEEK_SMALL_SEC} giây — dùng được cả khi đang gõ chữ` },
@@ -19,5 +29,37 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "A / B", action: "Đặt điểm đầu / cuối đoạn lặp" },
   { keys: "L", action: "Bật / Tắt lặp A-B" },
   { keys: "C", action: "Xóa đoạn A-B" },
+  { keys: "N", action: "Đánh dấu (bookmark) vị trí hiện tại và ghi chú — Enter để xong" },
+  { keys: ", / .", action: "Nhảy tới bookmark trước / sau" },
+  { keys: "Z", action: "Đổi mức phóng dạng sóng (toàn bài / 30 giây / 10 giây)" },
+  { keys: "P", action: "Nghe lại câu lời thoại đang phát (hoặc câu vừa hết)" },
+  { keys: "T", action: "Bật / Tắt tự dừng sau mỗi câu lời thoại" },
+  { keys: "V", action: "Lưu từ mới (lấy chữ đang bôi đen và câu đang phát)" },
   { keys: "?", action: "Hiện / Ẩn bảng phím tắt" },
 ];
+
+/** Keys of the transcript sync screen; keep in sync with docs/PROJECT.md. */
+export const SYNC_SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: "Enter", action: `Câu đang chọn bắt đầu từ đây (lùi sẵn ${SYNC_REACTION_SEC}s cho kịp tay) rồi sang câu sau` },
+  { keys: "Backspace", action: "Bỏ mốc vừa đặt, quay lại câu trước" },
+  { keys: "Space", action: "Phát / Dừng" },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${SEEK_SMALL_SEC} giây` },
+  { keys: "← / →", action: `Lùi / Tiến ${SEEK_SMALL_SEC} giây` },
+  { keys: "↑ / ↓", action: "Chọn câu trước / sau" },
+  { keys: ", / .", action: `Dời mốc câu đang chọn sớm / muộn ${SYNC_NUDGE_SEC}s` },
+  { keys: "P", action: "Nghe lại câu đang chọn" },
+  { keys: "[ / ]", action: `Giảm / Tăng tốc độ ${RATE_STEP}x` },
+];
+
+/** Keys of the flashcard review screen; keep in sync with docs/PROJECT.md. */
+export const REVIEW_SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: "Space / Enter", action: "Lật thẻ (xem nghĩa)" },
+  { keys: "1 / 2 / 3 / 4", action: "Quên / Khó / Được / Dễ (sau khi lật)" },
+  { keys: "S", action: "Nghe phát âm từ" },
+  { keys: "E", action: "Nghe câu ví dụ (đọc máy)" },
+  { keys: "C", action: "Nghe câu gốc trong bài nghe" },
+];
+
+/** A word saved while listening keeps this much sound around the moment when no line is synced. */
+export const CLIP_BEFORE_SEC = 4;
+export const CLIP_AFTER_SEC = 1;

@@ -1,4 +1,6 @@
+import { StatsBadge } from "@/components/stats/StatsBadge";
 import { TrackLibrary } from "@/components/TrackLibrary";
+import { VocabBadge } from "@/components/vocab/VocabBadge";
 
 export default function Home() {
   return (
@@ -9,6 +11,10 @@ export default function Home() {
           Tải file MP3 lên rồi nghe. Bấm <kbd className="rounded border px-1 font-mono text-sm">Ctrl</kbd> để lùi 2
           giây.
         </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <StatsBadge />
+          <VocabBadge />
+        </div>
       </header>
       <TrackLibrary />
     </main>

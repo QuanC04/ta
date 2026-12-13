@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, audioSrc, getTrack, saveProgress, type Track } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { AudioPlayer, type PlaybackSnapshot } from "./AudioPlayer";
+import { PlaylistNav } from "./player/PlaylistNav";
 
 export function ListenView({ id }: { id: string }) {
   const trackId = Number(id);
@@ -60,7 +61,11 @@ export function ListenView({ id }: { id: string }) {
               {saveError && <span className="ml-2 text-amber-600">· chưa lưu được tiến độ</span>}
             </p>
           </header>
+          <PlaylistNav track={track} />
           <AudioPlayer
+            key={track.id}
+            trackId={track.id}
+            trackTitle={track.title}
             src={audioSrc(track)}
             initialPosition={track.positionSec}
             initialRate={track.playbackRate}
