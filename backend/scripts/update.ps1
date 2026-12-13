@@ -17,5 +17,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed: the running backend was not chan
 & (Join-Path $PSScriptRoot 'stop-server.ps1')
 $current = Join-Path $backend 'dist-prod'
 if (Test-Path $current) { Remove-Item -Recurse -Force $current }
-Rename-Item $next 'dist-prod'
+# Windows (antivirus, indexer) can hold the fresh folder for a moment: retry before giving up.
+for ($attempt = 1; ; $attempt++) {
+    try {
+        Rename-Item $next 'dist-prod'
+        break
+    } catch {
+        if ($attempt -ge 10) { throw "Could not rename dist-prod.next to dist-prod: rename it by hand. $_" }
+        Start-Sleep -Seconds 1
+    }
+}
 Write-Output 'Built dist-prod. If the "TA Backend" task is running, the backend restarts in about 10 seconds.'

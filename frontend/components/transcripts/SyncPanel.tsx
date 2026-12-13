@@ -2,13 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAudioPlayer } from "@/hooks/useAudioPlayer";
+import { useWhisperJob } from "@/hooks/useWhisperJob";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
-import type { TranscriptLine } from "@/lib/api";
-import { formatPreciseTime, formatRate } from "@/lib/format";
+import { applyAlignment, estimatedAlignSeconds, sameTexts } from "@/lib/align";
+import { type AlignResult, alignTranscript, type TranscriptLine } from "@/lib/api";
+import { formatDuration, formatPreciseTime, formatRate } from "@/lib/format";
 import { RATE_STEP, SEEK_SMALL_SEC, SYNC_NUDGE_SEC, SYNC_REACTION_SEC, SYNC_SHORTCUTS } from "@/lib/shortcuts";
 import { lineAt, withLineEnds } from "@/lib/transcript";
+import { AutoAlignBar } from "./AutoAlignBar";
 
 interface SyncPanelProps {
+  trackId: number;
   src: string;
   lines: TranscriptLine[];
   onChange: (lines: TranscriptLine[]) => void;
@@ -18,25 +22,47 @@ interface SyncPanelProps {
 const RATES = [0.75, 0.9, 1];
 
 /**
- * Manual sync: play the track and press Enter when each line starts. The selected line
- * (the cursor) gets the mark, then the cursor moves on.
+ * Sync: play the track and press Enter when each line starts (the selected line gets the mark,
+ * then the cursor moves on), or let Whisper place every mark and check the doubtful lines.
  */
-export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) {
+export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPanelProps) {
   const { audioRef, state, actions } = useAudioPlayer({ onDuration });
   const { playing, currentTime, duration, rate } = state;
   const firstUnsynced = lines.findIndex((l) => l.startSec === null);
   const [cursor, setCursor] = useState(firstUnsynced < 0 ? lines.length : firstUnsynced);
+  /** Lines Whisper was unsure of (⚠), until their mark is changed by hand. */
+  const [doubtful, setDoubtful] = useState<ReadonlySet<number>>(new Set());
   const listRef = useRef<HTMLOListElement>(null);
   const timed = withLineEnds(lines, duration || null);
   const playingLine = lineAt(timed, currentTime);
   const synced = lines.filter((l) => l.startSec !== null).length;
 
+  const applyResult = (texts: string[], result: AlignResult): string => {
+    if (!sameTexts(lines, texts)) {
+      return "Lời thoại đã đổi trong lúc Whisper nghe: bấm Tự khớp lại (lần này chỉ mất vài giây).";
+    }
+    if (synced > 0 && !window.confirm(`Thay mốc của ${synced} câu đã khớp bằng kết quả của Whisper?`)) {
+      return "Đã giữ nguyên các mốc cũ.";
+    }
+    const aligned = applyAlignment(lines, result);
+    onChange(aligned.lines);
+    setDoubtful(new Set(aligned.doubtful));
+    if (aligned.doubtful.length > 0) setCursor(aligned.doubtful[0]);
+    const placed = aligned.lines.filter((l) => l.startSec !== null).length;
+    const how = result.cached ? "dùng lại kết quả nghe lần trước" : `Whisper nghe mất ${formatDuration(result.elapsedSec)}`;
+    const check = aligned.doubtful.length > 0 ? ` · ${aligned.doubtful.length} câu ⚠ cần nghe lại` : "";
+    return `Đã khớp ${placed}/${lines.length} câu${check} (${how}). Nghe thử vài câu bằng ▶ rồi bấm Lưu.`;
+  };
+  const autoAlign = useWhisperJob<{ texts: string[]; result: AlignResult }>(({ texts, result }) => applyResult(texts, result));
+
   useEffect(() => {
     listRef.current?.querySelector(`[data-line="${cursor}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [cursor]);
 
-  const setStart = (i: number, startSec: number | null) =>
+  const setStart = (i: number, startSec: number | null) => {
     onChange(lines.map((l, k) => (k === i ? { ...l, startSec, endSec: null } : l)));
+    if (doubtful.has(i)) setDoubtful(new Set([...doubtful].filter((k) => k !== i)));
+  };
 
   const mark = () => {
     const t = Math.max(0, (audioRef.current?.currentTime ?? 0) - SYNC_REACTION_SEC);
@@ -146,6 +172,7 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
         </span>
         <span className="ml-auto text-sm text-ink-muted">
           Đã khớp {synced}/{lines.length} câu
+          {doubtful.size > 0 && <span className="text-honey-ink"> · {doubtful.size} ⚠</span>}
         </span>
         <button
           type="button"
@@ -157,11 +184,29 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
         </button>
       </div>
 
+      <AutoAlignBar
+        status={autoAlign.status}
+        message={autoAlign.message}
+        installed={autoAlign.installed}
+        elapsedSec={autoAlign.elapsedSec}
+        estimateSec={estimatedAlignSeconds(duration)}
+        onStart={(force) => {
+          const texts = lines.map((l) => l.text);
+          autoAlign.run((signal) => alignTranscript(trackId, texts, force, signal).then((result) => ({ texts, result })));
+        }}
+        onCancel={() => autoAlign.cancel("Đã hủy: Whisper đã dừng, các mốc giữ nguyên.")}
+      />
+
       <details className="text-sm text-ink-muted">
         <summary className="cursor-pointer">Cách khớp thời gian và phím tắt</summary>
         <p className="mt-2">
           Bấm phát, mỗi khi nghe câu được tô xanh bắt đầu thì bấm <b>Enter</b>. Nghe chậm 0.75x nếu cần; lỡ tay thì
           Backspace. Xong thì bấm Lưu ở trên.
+        </p>
+        <p className="mt-2">
+          Hoặc bấm <b>Tự khớp bằng Whisper</b>: máy tự đặt mốc cho mọi câu. Câu có dấu ⚠ là câu Whisper không chắc:
+          nghe lại bằng ▶ và chỉnh bằng −/+ (dấu ⚠ mất khi bạn sửa mốc). Whisper nhớ những gì đã nghe, nên sửa lời thoại
+          rồi tự khớp lại chỉ mất vài giây.
         </p>
         <ul className="mt-2 grid gap-1 sm:grid-cols-2">
           {SYNC_SHORTCUTS.map((s) => (
@@ -207,6 +252,11 @@ export function SyncPanel({ src, lines, onChange, onDuration }: SyncPanelProps) 
               </button>
             </span>
             <span className="flex-1">
+              {doubtful.has(i) && (
+                <span className="mr-1 text-honey-ink" title="Whisper không chắc câu này: nghe lại bằng ▶ rồi chỉnh −/+">
+                  ⚠
+                </span>
+              )}
               {line.speaker && <b className="mr-1">{line.speaker}:</b>}
               {line.text}
             </span>

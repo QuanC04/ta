@@ -38,5 +38,7 @@ const MP3_MIME_TYPES = new Set(['audio/mpeg', 'audio/mp3', 'audio/mpeg3', 'audio
   ],
   controllers: [TracksController],
   providers: [TracksService, TracksRepository],
+  // AlignmentModule needs the path of a track's MP3.
+  exports: [TracksService],
 })
 export class TracksModule {}

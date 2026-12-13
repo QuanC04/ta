@@ -7,6 +7,7 @@ import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { createPool } from 'mysql2/promise';
 import { resolve } from 'node:path';
 import { AppController } from './app.controller.js';
+import { AlignmentModule } from './alignment/alignment.module.js';
 import { AppService } from './app.service.js';
 import { type Env, envSchema } from './config/env.js';
 import { BookmarksModule } from './bookmarks/bookmarks.module.js';
@@ -64,6 +65,7 @@ interface CallbackConnection {
     StatsModule,
     VocabModule,
     DictionaryModule,
+    AlignmentModule,
   ],
   controllers: [AppController],
   providers: [AppService],

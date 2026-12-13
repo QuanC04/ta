@@ -222,6 +222,65 @@ export const saveTranscript = (trackId: number, label: string | null, lines: Tra
 export const deleteTranscript = (trackId: number) =>
   request<void>(`/tracks/${trackId}/transcript`, { method: "DELETE" });
 
+// --- Auto sync with Whisper ------------------------------------------------------
+
+export interface AlignedLine {
+  startSec: number | null;
+  /** Only the last line gets an end; the others end where the next one starts. */
+  endSec: number | null;
+  /** Share of the line's words Whisper heard the same (0-1). */
+  confidence: number;
+}
+
+export interface AlignResult {
+  /** One per line sent, in the same order. */
+  lines: AlignedLine[];
+  model: string;
+  heardWords: number;
+  /** 0 when the words Whisper heard last time were reused. */
+  elapsedSec: number;
+  cached: boolean;
+}
+
+export interface AlignmentStatus {
+  installed: boolean;
+  model: string;
+}
+
+export const getAlignmentStatus = () => request<AlignmentStatus>("/alignment", { cache: "no-store" });
+
+/** Start times for these line texts; takes a minute or more when Whisper must listen to the track. */
+export const alignTranscript = (trackId: number, lines: string[], force: boolean, signal?: AbortSignal) =>
+  request<AlignResult>(`/tracks/${trackId}/align`, { ...json("POST", { lines, force }), signal }, {
+    503: "Whisper chưa được cài trên máy chạy backend: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend.",
+    409: "Whisper đang nghe một bài khác, đợi xong rồi thử lại.",
+    500: "Whisper không xử lý được bài này (xem log của backend).",
+    400: "Lời thoại quá dài hoặc không hợp lệ để tự khớp.",
+  });
+
+/** A word as Whisper wrote it (punctuation and capitals kept). */
+export interface HeardWord {
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
+export interface TranscribeResult {
+  words: HeardWord[];
+  model: string;
+  /** 0 when the words Whisper heard last time were reused. */
+  elapsedSec: number;
+  cached: boolean;
+}
+
+/** The words Whisper hears in the track, to build a transcript from; takes a minute or more the first time. */
+export const transcribeTrack = (trackId: number, force: boolean, signal?: AbortSignal) =>
+  request<TranscribeResult>(`/tracks/${trackId}/transcribe`, { ...json("POST", { force }), signal }, {
+    503: "Whisper chưa được cài trên máy chạy backend: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend.",
+    409: "Whisper đang nghe một bài khác, đợi xong rồi thử lại.",
+    500: "Whisper không xử lý được bài này (xem log của backend).",
+  });
+
 // --- Folder documents (PDF read-outs) ----------------------------------------------
 
 export interface DocumentPage {

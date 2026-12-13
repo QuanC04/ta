@@ -66,6 +66,19 @@ export const waveforms = mysqlTable('waveforms', {
   peaks: mediumtext().notNull(),
 });
 
+/**
+ * Words Whisper heard in a track, with their times: computed once (about a minute of CPU)
+ * and reused every time the transcript is synced again. `words` is JSON: [[text, startMs, endMs], ...].
+ */
+export const trackWords = mysqlTable('track_words', {
+  trackId: int('track_id')
+    .primaryKey()
+    .references(() => tracks.id, { onDelete: 'cascade' }),
+  model: varchar({ length: 100 }).notNull(),
+  words: mediumtext().notNull(),
+  createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+});
+
 /** Per-track transcript header: where the text came from (e.g. "CD1 Track 3" in the book). */
 export const transcripts = mysqlTable('transcripts', {
   trackId: int('track_id')
@@ -199,6 +212,7 @@ export type Track = typeof tracks.$inferSelect;
 export type NewTrack = typeof tracks.$inferInsert;
 export type Bookmark = typeof bookmarks.$inferSelect;
 export type Waveform = typeof waveforms.$inferSelect;
+export type TrackWords = typeof trackWords.$inferSelect;
 export type Transcript = typeof transcripts.$inferSelect;
 export type TranscriptLine = typeof transcriptLines.$inferSelect;
 export type FolderDocument = typeof folderDocuments.$inferSelect;

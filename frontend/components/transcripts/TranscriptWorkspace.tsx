@@ -11,12 +11,24 @@ import {
   saveProgress,
   saveTranscript,
   type Track,
+  type TranscribeResult,
+  transcribeTrack,
   type TranscriptLine,
 } from "@/lib/api";
-import { isSubtitleFile, linesToTranscript, parseSubtitles, splitLineForDictation, withLineEnds } from "@/lib/transcript";
+import { useWhisperJob } from "@/hooks/useWhisperJob";
+import { estimatedAlignSeconds } from "@/lib/align";
+import {
+  isSubtitleFile,
+  linesToTranscript,
+  parseSubtitles,
+  splitLineForDictation,
+  withLineEnds,
+  wordsToTranscript,
+} from "@/lib/transcript";
 import { LinesEditor } from "./LinesEditor";
 import { SyncPanel } from "./SyncPanel";
 import { TrackPdfImport } from "./TrackPdfImport";
+import { WhisperProgress } from "./WhisperProgress";
 import { BackLink } from "../ui/BackLink";
 import { linkClass } from "../ui/link-styles";
 
@@ -80,6 +92,39 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
     change(next);
     setTab(next.every((l) => l.startSec !== null) ? "edit" : tab);
     return true;
+  };
+
+  // "Whisper chép lời": a transcript for a track without one (no PDF), with start times.
+  const transcriber = useWhisperJob<{ before: TranscriptLine[]; result: TranscribeResult }>(({ before, result }) => {
+    const { lines: next, label: heardLabel } = wordsToTranscript(result.words);
+    if (next.length === 0) {
+      setMessage({ kind: "error", text: "Whisper không nghe ra lời nào trong bài này." });
+      return "";
+    }
+    const edited = lines !== before && lines.length > 0;
+    if (edited && !window.confirm(`Lời thoại đã đổi trong lúc Whisper nghe. Vẫn thay ${lines.length} dòng bằng ${next.length} câu Whisper chép?`)) {
+      setMessage({ kind: "ok", text: "Đã giữ lời thoại đang sửa. Bấm “Whisper chép lời” lần nữa sẽ có ngay, không phải nghe lại." });
+      return "";
+    }
+    change(next);
+    if (!label.trim() && heardLabel) setLabel(heardLabel);
+    setTab("edit");
+    setMessage({
+      kind: "ok",
+      text: `Whisper đã chép ${next.length} câu${result.cached ? " (dùng lại kết quả nghe lần trước)" : ""}, có sẵn mốc thời gian. Soát chữ (nhất là tên riêng và số), thêm tên người nói nếu cần, rồi bấm Lưu.`,
+    });
+    return "";
+  });
+
+  const transcribe = () => {
+    if (transcriber.installed === false) {
+      setMessage({ kind: "error", text: "Whisper chưa được cài: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend." });
+      return;
+    }
+    if (lines.length > 0 && !window.confirm(`Whisper sẽ nghe bài và thay ${lines.length} dòng hiện có bằng lời chép được. Tiếp tục?`)) return;
+    setMessage(null);
+    const before = lines;
+    transcriber.run((signal) => transcribeTrack(trackId, false, signal).then((result) => ({ before, result })));
   };
 
   const importFile = async (file: File | undefined) => {
@@ -202,6 +247,15 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
         <button type="button" onClick={() => setPasting((v) => !v)} className="rounded-control border border-line-strong/60 px-3 py-1.5 hover:bg-sunken">
           Dán chữ
         </button>
+        <button
+          type="button"
+          onClick={transcribe}
+          disabled={transcriber.status === "running"}
+          title="Cho bài không có lời thoại: Whisper nghe bài và chép lời, có sẵn mốc thời gian"
+          className="rounded-control border border-line-strong/60 px-3 py-1.5 hover:bg-sunken disabled:opacity-50"
+        >
+          Whisper chép lời
+        </button>
         {lines.length > 0 && (
           <button
             type="button"
@@ -227,6 +281,20 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
           {busy ? "Đang lưu…" : "Lưu"}
         </button>
       </div>
+
+      {transcriber.status === "running" && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line bg-surface px-4 py-2.5 text-sm">
+          <WhisperProgress
+            elapsedSec={transcriber.elapsedSec}
+            estimateSec={estimatedAlignSeconds(track.durationSec)}
+            onCancel={() => {
+              transcriber.cancel("");
+              setMessage({ kind: "ok", text: "Đã hủy: Whisper đã dừng, lời thoại giữ nguyên." });
+            }}
+          />
+        </div>
+      )}
+      {transcriber.status === "error" && <p className="text-sm text-danger-strong">{transcriber.message}</p>}
 
       {message && (
         <p className={`text-sm ${message.kind === "ok" ? "text-success-strong" : "text-danger-strong"}`}>{message.text}</p>
@@ -260,9 +328,10 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
       )}
 
       {tab === "edit" ? (
-        <LinesEditor lines={lines} onChange={change} />
+        <LinesEditor lines={lines} onChange={change} onTranscribe={transcriber.status === "running" ? undefined : transcribe} />
       ) : lines.length > 0 ? (
         <SyncPanel
+          trackId={trackId}
           src={audioSrc(track)}
           lines={lines}
           onChange={change}

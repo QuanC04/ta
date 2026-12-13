@@ -3,17 +3,20 @@
 import type { TranscriptLine } from "@/lib/api";
 import { formatPreciseTime } from "@/lib/format";
 import { splitLineForDictation } from "@/lib/transcript";
+import { Button } from "../ui/Button";
 import { linkClass } from "../ui/link-styles";
 
 interface LinesEditorProps {
   lines: TranscriptLine[];
   onChange: (lines: TranscriptLine[]) => void;
+  /** Lets Whisper write the transcript (offered when there is none); absent while it listens. */
+  onTranscribe?: () => void;
 }
 
 const blank = (): TranscriptLine => ({ speaker: null, text: "", startSec: null, endSec: null });
 
 /** One row per speaker turn: fix OCR mistakes, merge wrapped lines, split long turns. */
-export function LinesEditor({ lines, onChange }: LinesEditorProps) {
+export function LinesEditor({ lines, onChange, onTranscribe }: LinesEditorProps) {
   const set = (i: number, change: Partial<TranscriptLine>) =>
     onChange(lines.map((l, k) => (k === i ? { ...l, ...change } : l)));
 
@@ -35,11 +38,21 @@ export function LinesEditor({ lines, onChange }: LinesEditorProps) {
 
   if (lines.length === 0) {
     return (
-      <div className="rounded-control border border-dashed border-line-strong/60 p-6 text-center text-sm text-ink-muted">
-        Chưa có dòng nào. Bấm &quot;Nhập từ PDF&quot;, tải lên file .srt / .vtt / .txt, hoặc dán chữ vào.
-        <button type="button" onClick={() => onChange([blank()])} className={`ml-2 ${linkClass}`}>
-          Thêm dòng trống
-        </button>
+      <div className="flex flex-col items-center gap-3 rounded-control border border-dashed border-line-strong/60 p-6 text-center text-sm text-ink-muted">
+        <p>
+          Chưa có dòng nào. Bấm &quot;Nhập từ PDF&quot;, tải lên file .srt / .vtt / .txt, hoặc dán chữ vào.
+          {onTranscribe && " Bài không có lời thoại thì để Whisper nghe và chép lời."}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {onTranscribe && (
+            <Button size="sm" onClick={onTranscribe}>
+              Whisper chép lời
+            </Button>
+          )}
+          <button type="button" onClick={() => onChange([blank()])} className={linkClass}>
+            Thêm dòng trống
+          </button>
+        </div>
       </div>
     );
   }

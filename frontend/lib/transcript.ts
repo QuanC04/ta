@@ -1,6 +1,6 @@
 /** Turning raw text (subtitles, plain text, PDF / OCR lines) into transcript lines. */
 
-import type { DocumentSegment, TranscriptLine } from "./api";
+import type { DocumentSegment, HeardWord, TranscriptLine } from "./api";
 
 /** Speaking speed used to guess which MP3 a block of text belongs to. */
 export const WORDS_PER_MINUTE = 150;
@@ -226,6 +226,59 @@ export function splitLineForDictation(line: TranscriptLine): TranscriptLine[] {
   const parts = splitForDictation(line.text);
   if (parts.length < 2) return [line];
   return parts.map((text, k) => ({ speaker: line.speaker, text, startSec: k === 0 ? line.startSec : null, endSec: null }));
+}
+
+// --- Lines from the words Whisper heard -------------------------------------------
+
+/** Silence after a sentence end that starts a new block: short pieces are never joined across it. */
+export const SENTENCE_PAUSE_SEC = 0.8;
+/** A line starts this long before its first word, as when Whisper syncs a transcript (backend ALIGN_LEAD_SEC). */
+export const WHISPER_LEAD_SEC = 0.2;
+/** A spoken intro ("Track 11. Unit 2. Listening.") is a block of sentences this short at most. */
+const INTRO_MAX_WORDS = 4;
+
+const SENTENCE_END = /[.?!]["”')]?$/;
+/** A spoken announcement, numbers said as words included: "Unit one track four". */
+const SPOKEN_HEADING =
+  /^(?:cd|unit|track|audio|recording|listening|part|section|exercise)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i;
+const roundSec = (sec: number) => Math.round(sec * 100) / 100;
+
+/** "Track 11" when a block is only a spoken heading ("Track 11. Unit 2. Listening."), else null. */
+function introLabel(block: readonly HeardWord[]): string | null {
+  const sentences = splitSentences(block.map((w) => w.text).join(" "));
+  if (sentences.length === 0 || sentences.some((s) => wordsOf(s).length > INTRO_MAX_WORDS)) return null;
+  const first = sentences[0].replace(/[.?!]+$/, "");
+  return headingOf(first) ?? (SPOKEN_HEADING.test(first) ? first : null);
+}
+
+/**
+ * Whisper's words → dictation-sized lines (same rules as a pasted text), each starting at its
+ * first word. A pause after a sentence end separates blocks, and a spoken intro block such as
+ * "Track 11. Unit 2." is dropped: its heading comes back as `label`. No speakers: Whisper
+ * does not tell voices apart.
+ */
+export function wordsToTranscript(words: readonly HeardWord[]): { lines: TranscriptLine[]; label: string | null } {
+  // One entry per word as splitForDictation counts them (a word never holds a space, but be safe).
+  const flat = words.flatMap((w) => wordsOf(w.text).map((text) => ({ ...w, text })));
+  const blocks: HeardWord[][] = [];
+  flat.forEach((w, i) => {
+    const prev = flat[i - 1];
+    if (!prev || (SENTENCE_END.test(prev.text) && w.startSec - prev.endSec >= SENTENCE_PAUSE_SEC)) blocks.push([]);
+    blocks[blocks.length - 1].push(w);
+  });
+
+  const label = blocks.length > 1 ? introLabel(blocks[0]) : null;
+  if (label) blocks.shift();
+
+  const lines = blocks.flatMap((block) => {
+    let next = 0;
+    return splitForDictation(block.map((w) => w.text).join(" ")).map((text) => {
+      const first = block[Math.min(next, block.length - 1)];
+      next += wordsOf(text).length;
+      return { speaker: null, text, startSec: roundSec(Math.max(0, first.startSec - WHISPER_LEAD_SEC)), endSec: null };
+    });
+  });
+  return { lines, label };
 }
 
 export function wordCount(lines: readonly string[]): number {

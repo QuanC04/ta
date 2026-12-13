@@ -30,6 +30,12 @@ export const envSchema = z.object({
   // example and synonyms; without one they use the free dictionary only.
   GEMINI_API_KEY: z.string().trim().default(''),
   GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
+
+  // Optional: whisper.cpp for syncing transcripts automatically (scripts/install-whisper.ps1).
+  // Paths are relative to backend/.
+  WHISPER_CLI: z.string().trim().min(1).default('whisper/whisper-cli.exe'),
+  WHISPER_MODEL: z.string().trim().min(1).default('whisper/ggml-base.en.bin'),
+  WHISPER_THREADS: z.coerce.number().int().min(1).max(64).default(4),
 });
 
 export type Env = z.infer<typeof envSchema>;
