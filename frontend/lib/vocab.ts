@@ -1,4 +1,4 @@
-import type { Card, Rating } from "./api";
+import type { Card, CardFields, Rating, WordInfo } from "./api";
 
 export const RATING_LABELS: Record<Rating, string> = {
   again: "Quên",
@@ -40,3 +40,81 @@ export function waitingLabel(due: number, fresh: number): string {
 
 /** Biggest CSV the server accepts (about 1 MB of text); bigger files are refused before upload. */
 export const MAX_CSV_BYTES = 1_000_000;
+
+/** Pause after the last key press before a new word is looked up. */
+export const WORD_LOOKUP_DELAY_MS = 700;
+/**
+ * Pause between cards when filling a whole deck, so the free Gemini quota (a few
+ * requests a minute) is not used up and later cards still get a Vietnamese meaning.
+ */
+export const DECK_FILL_GAP_MS = 4_000;
+/** Longer selections are sentences, not words: they are not looked up. */
+const MAX_LOOKUP_LENGTH = 100;
+const MAX_LOOKUP_WORDS = 6;
+
+/** "  fix   up " -> "fix up". */
+export const normalizeWord = (word: string) => word.trim().replace(/\s+/g, " ");
+
+/** True for something worth looking up: a short English word or phrase. */
+export function isLookupWord(word: string): boolean {
+  const w = normalizeWord(word);
+  return w.length > 0 && w.length <= MAX_LOOKUP_LENGTH && /[a-z]/i.test(w) && w.split(" ").length <= MAX_LOOKUP_WORDS;
+}
+
+/** The card fields a lookup can fill. */
+export const LOOKUP_FIELDS = ["phonetic", "partOfSpeech", "meaning", "example", "synonyms"] as const;
+export type LookupField = (typeof LOOKUP_FIELDS)[number];
+
+/** "arrange,  sort out ," -> "arrange, sort out". */
+export const joinSynonyms = (synonyms: readonly string[]) =>
+  synonyms
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(", ");
+
+export const splitSynonyms = (synonyms: string) => synonyms.split(",").map((s) => s.trim()).filter(Boolean);
+
+/** A lookup as card field values. */
+export function infoToFields(info: WordInfo): Record<LookupField, string> {
+  return {
+    phonetic: info.phonetic,
+    partOfSpeech: info.partOfSpeech,
+    meaning: info.meaning,
+    example: info.example,
+    synonyms: joinSynonyms(info.synonyms),
+  };
+}
+
+/**
+ * Fills the fields still empty, or still holding what an earlier lookup put there (`auto`);
+ * never what the user typed. Returns the new fields and what this lookup filled.
+ */
+export function fillFromLookup<T extends CardFields>(
+  fields: T,
+  info: WordInfo,
+  auto: Partial<Record<LookupField, string>>,
+): { fields: T; auto: Partial<Record<LookupField, string>> } {
+  const found = infoToFields(info);
+  const next = { ...fields };
+  const filled: Partial<Record<LookupField, string>> = {};
+  for (const key of LOOKUP_FIELDS) {
+    const current = fields[key];
+    if (current.trim() !== "" && current !== auto[key]) continue;
+    next[key] = found[key];
+    filled[key] = found[key];
+  }
+  return { fields: next, auto: filled };
+}
+
+/** What a lookup adds to a saved card: only its empty fields, only with something new. */
+export function missingFromLookup(card: CardFields, info: WordInfo): Partial<Record<LookupField, string>> {
+  const found = infoToFields(info);
+  const changes: Partial<Record<LookupField, string>> = {};
+  for (const key of LOOKUP_FIELDS) {
+    if (card[key].trim() === "" && found[key] !== "") changes[key] = found[key];
+  }
+  return changes;
+}
+
+/** True when a lookup could still add something to the card. */
+export const lacksLookupFields = (card: CardFields) => LOOKUP_FIELDS.some((key) => card[key].trim() === "");

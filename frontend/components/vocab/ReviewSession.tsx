@@ -229,12 +229,22 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
 
         {revealed ? (
           <div className="flex w-full animate-fade-in flex-col items-center gap-2 border-t border-dashed border-line pt-4">
-            {card.phonetic && <p className="text-ink-muted">{card.phonetic}</p>}
+            {(card.phonetic || card.partOfSpeech) && (
+              <p className="flex flex-wrap items-center justify-center gap-2 text-ink-muted">
+                {card.phonetic}
+                {card.partOfSpeech && <Badge>{card.partOfSpeech}</Badge>}
+              </p>
+            )}
             {card.meaning && <p className="text-2xl font-semibold">{card.meaning}</p>}
             {card.example && (
               <p className="max-w-xl leading-relaxed text-ink-muted italic">
                 “<Highlighted text={card.example} word={card.word} />”{" "}
                 <SpeakButton text={card.example} label="Đọc câu ví dụ (E)" className="not-italic" />
+              </p>
+            )}
+            {card.synonyms && (
+              <p className="max-w-xl text-sm text-ink-muted">
+                <span title="Từ đồng nghĩa">≈</span> {card.synonyms}
               </p>
             )}
             {card.note && <p className="max-w-xl text-sm text-ink-muted">{card.note}</p>}

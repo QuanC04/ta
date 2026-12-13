@@ -1,6 +1,14 @@
 import { cardsFromCsv, cardsToCsv, parseCsv } from './csv.js';
 
-const card = (word: string, meaning = '') => ({ word, meaning, phonetic: '', example: '', note: '' });
+const card = (word: string, meaning = '') => ({
+  word,
+  meaning,
+  phonetic: '',
+  example: '',
+  note: '',
+  partOfSpeech: '',
+  synonyms: '',
+});
 
 describe('csv', () => {
   it('parses quotes, escaped quotes, commas and new lines inside cells', () => {
@@ -25,7 +33,13 @@ describe('csv', () => {
   it('maps columns by a header row, in English or Vietnamese', () => {
     const { cards } = cardsFromCsv('Ghi chú,Nghĩa,Từ,Phiên âm\nB1,đặt trước,book, /bʊk/ ');
 
-    expect(cards).toEqual([{ word: 'book', meaning: 'đặt trước', phonetic: '/bʊk/', example: '', note: 'B1' }]);
+    expect(cards).toEqual([{ ...card('book', 'đặt trước'), phonetic: '/bʊk/', note: 'B1' }]);
+  });
+
+  it('reads part of speech and synonyms by their Vietnamese headers', () => {
+    const { cards } = cardsFromCsv('Từ,Từ loại,Đồng nghĩa\nfix up,phrasal verb,"arrange, sort out"');
+
+    expect(cards).toEqual([{ ...card('fix up'), partOfSpeech: 'phrasal verb', synonyms: 'arrange, sort out' }]);
   });
 
   it('counts rows without a word or with a too long field as invalid', () => {
@@ -37,11 +51,16 @@ describe('csv', () => {
 
   it('writes a header and quotes what needs quoting, readable back', () => {
     const cards = [
-      { word: 'fully equipped', meaning: 'đầy đủ, "xịn"', phonetic: '', example: 'line 1\nline 2', note: '' },
+      {
+        ...card('fully equipped', 'đầy đủ, "xịn"'),
+        example: 'line 1\nline 2',
+        partOfSpeech: 'adjective',
+        synonyms: 'furnished, fitted out',
+      },
     ];
     const csv = cardsToCsv(cards);
 
-    expect(csv.startsWith('﻿word,meaning,phonetic,example,note\r\n')).toBe(true);
+    expect(csv.startsWith('﻿word,meaning,phonetic,example,note,partOfSpeech,synonyms\r\n')).toBe(true);
     expect(csv).toContain('"đầy đủ, ""xịn"""');
     expect(cardsFromCsv(csv)).toEqual({ cards, invalid: 0 });
   });

@@ -155,6 +155,10 @@ export const cards = mysqlTable(
     meaning: varchar({ length: 1000 }).notNull().default(''),
     example: varchar({ length: 2000 }).notNull().default(''),
     note: varchar({ length: 2000 }).notNull().default(''),
+    /** "noun", "phrasal verb"... */
+    partOfSpeech: varchar('part_of_speech', { length: 100 }).notNull().default(''),
+    /** Comma separated: "arrange, sort out". */
+    synonyms: varchar({ length: 500 }).notNull().default(''),
     trackId: int('track_id').references(() => tracks.id, { onDelete: 'set null' }),
     clipStartSec: double('clip_start_sec'),
     clipEndSec: double('clip_end_sec'),

@@ -314,6 +314,10 @@ export interface CardFields {
   meaning: string;
   example: string;
   note: string;
+  /** "noun", "phrasal verb"... */
+  partOfSpeech: string;
+  /** Comma separated: "arrange, sort out". */
+  synonyms: string;
 }
 
 export interface Card extends CardFields {
@@ -409,3 +413,25 @@ export const importDeckCsv = (deckId: number, csv: string) =>
 
 /** Plain link: the server answers with a CSV attachment. */
 export const deckExportUrl = (deckId: number) => `${API_URL}/decks/${deckId}/export`;
+
+/** What the dictionary knows about a word (GET /dictionary). */
+export interface WordInfo {
+  word: string;
+  /** IPA between slashes, always from the dictionary; "" when it has none. */
+  phonetic: string;
+  partOfSpeech: string;
+  /** Vietnamese; only Gemini gives one. */
+  meaning: string;
+  example: string;
+  synonyms: string[];
+  /** Where the meaning, example and synonyms came from. */
+  source: "gemini" | "dictionary";
+}
+
+/** `context` is the sentence the word came from, to pick the meaning used there. */
+export const lookupWord = (word: string, context = "", signal?: AbortSignal) =>
+  request<WordInfo>(
+    `/dictionary?${new URLSearchParams(context ? { word, context } : { word })}`,
+    { signal },
+    { 404: "Không tìm thấy từ này trong từ điển.", 400: "Chỉ tra được từ hoặc cụm từ tiếng Anh." },
+  );

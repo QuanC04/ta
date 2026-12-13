@@ -10,9 +10,12 @@ export interface CardFields {
   meaning: string;
   example: string;
   note: string;
+  partOfSpeech: string;
+  synonyms: string;
 }
 
-export const CARD_FIELDS = ['word', 'meaning', 'phonetic', 'example', 'note'] as const;
+/** New fields go last, so files written before them still read by position. */
+export const CARD_FIELDS = ['word', 'meaning', 'phonetic', 'example', 'note', 'partOfSpeech', 'synonyms'] as const;
 
 /** Column order without a header row. Two columns ("apple,quả táo") read as word + meaning. */
 const POSITIONAL: readonly (keyof CardFields)[] = CARD_FIELDS;
@@ -23,6 +26,8 @@ export const FIELD_LIMITS: Record<keyof CardFields, number> = {
   meaning: 1000,
   example: 2000,
   note: 2000,
+  partOfSpeech: 100,
+  synonyms: 500,
 };
 
 /** Header names (lowercase, without accents) for each field. */
@@ -32,6 +37,8 @@ const HEADER_NAMES: Record<keyof CardFields, string[]> = {
   phonetic: ['phonetic', 'phien am', 'ipa', 'pronunciation'],
   example: ['example', 'vi du', 'cau vi du', 'sentence'],
   note: ['note', 'notes', 'ghi chu'],
+  partOfSpeech: ['partofspeech', 'part of speech', 'pos', 'tu loai', 'loai tu', 'word class'],
+  synonyms: ['synonyms', 'synonym', 'dong nghia', 'tu dong nghia'],
 };
 
 const plain = (s: string) =>

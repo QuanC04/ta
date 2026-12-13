@@ -10,6 +10,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { type Env, envSchema } from './config/env.js';
 import { BookmarksModule } from './bookmarks/bookmarks.module.js';
+import { DictionaryModule } from './dictionary/dictionary.module.js';
 import { DocumentsModule } from './documents/documents.module.js';
 import { FoldersModule } from './folders/folders.module.js';
 import { StatsModule } from './stats/stats.module.js';
@@ -62,6 +63,7 @@ interface CallbackConnection {
     DocumentsModule,
     StatsModule,
     VocabModule,
+    DictionaryModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -21,7 +21,17 @@ export interface DeckRow {
 export type CardChanges = Partial<
   Pick<
     Card,
-    'deckId' | 'word' | 'phonetic' | 'meaning' | 'example' | 'note' | 'trackId' | 'clipStartSec' | 'clipEndSec'
+    | 'deckId'
+    | 'word'
+    | 'phonetic'
+    | 'meaning'
+    | 'example'
+    | 'note'
+    | 'partOfSpeech'
+    | 'synonyms'
+    | 'trackId'
+    | 'clipStartSec'
+    | 'clipEndSec'
   >
 >;
 

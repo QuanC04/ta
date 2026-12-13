@@ -30,6 +30,7 @@ import { cardClass } from "../ui/card-styles";
 import { fieldClass } from "../ui/field-styles";
 import { Notice } from "../ui/Notice";
 import { CardForm } from "./CardForm";
+import { DeckAutoFill } from "./DeckAutoFill";
 import { CardItem } from "./CardItem";
 
 const button = buttonClass({ size: "sm" });
@@ -184,6 +185,7 @@ export function DeckView({ deckId }: { deckId: number }) {
               <CardForm
                 submitLabel="Thêm thẻ"
                 resetAfterSave
+                autoLookup
                 onSubmit={async (fields) => {
                   const card = await createCard({ deckId, ...fields });
                   setCards((list) => [card, ...list]);
@@ -195,6 +197,10 @@ export function DeckView({ deckId }: { deckId: number }) {
 
           {cards.length > 0 && (
             <section className="flex flex-col gap-2">
+              <DeckAutoFill
+                cards={cards}
+                onChanged={(updated) => setCards((list) => list.map((c) => (c.id === updated.id ? updated : c)))}
+              />
               {cards.length > 8 && (
                 <input
                   type="search"

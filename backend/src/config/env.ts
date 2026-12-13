@@ -25,6 +25,11 @@ export const envSchema = z.object({
   CORS_ORIGIN:
     z.string().trim().min(1).default('http://localhost:3001') ||
     'https://frontend-zeta-azure-quc5tj0ep7.vercel.app/',
+
+  // Optional: with a key, word lookups ask Gemini for the part of speech, Vietnamese meaning,
+  // example and synonyms; without one they use the free dictionary only.
+  GEMINI_API_KEY: z.string().trim().default(''),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
 });
 
 export type Env = z.infer<typeof envSchema>;

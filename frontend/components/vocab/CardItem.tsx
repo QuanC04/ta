@@ -48,6 +48,7 @@ export function CardItem({ card, today, clipPlaying, onToggleClip, onChanged, on
           <span className="font-semibold">{card.word}</span>
           <SpeakButton text={card.word} />
           {card.phonetic && <span className="text-sm text-ink-muted">{card.phonetic}</span>}
+          {card.partOfSpeech && <Badge>{card.partOfSpeech}</Badge>}
           {status.due ? (
             <Badge tone={card.dueDay === null ? "success" : "accent"}>{status.label}</Badge>
           ) : (
@@ -58,6 +59,11 @@ export function CardItem({ card, today, clipPlaying, onToggleClip, onChanged, on
         {card.example && (
           <p className="mt-0.5 text-sm italic text-ink-muted">
             “{card.example}” <SpeakButton text={card.example} label="Đọc câu ví dụ" className="not-italic" />
+          </p>
+        )}
+        {card.synonyms && (
+          <p className="mt-0.5 text-xs text-ink-muted">
+            <span title="Từ đồng nghĩa">≈</span> {card.synonyms}
           </p>
         )}
         {card.note && <p className="mt-0.5 text-xs text-ink-muted">{card.note}</p>}

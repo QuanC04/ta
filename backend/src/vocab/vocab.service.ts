@@ -31,6 +31,10 @@ export interface CardResponse {
   meaning: string;
   example: string;
   note: string;
+  /** "noun", "phrasal verb"... */
+  partOfSpeech: string;
+  /** Comma separated: "arrange, sort out". */
+  synonyms: string;
   trackId: number | null;
   clipStartSec: number | null;
   clipEndSec: number | null;
@@ -76,6 +80,8 @@ function toCard(row: CardRow): CardResponse {
     meaning: row.meaning,
     example: row.example,
     note: row.note,
+    partOfSpeech: row.partOfSpeech,
+    synonyms: row.synonyms,
     trackId: row.trackId,
     clipStartSec: row.clipStartSec,
     clipEndSec: row.clipEndSec,
@@ -158,6 +164,8 @@ export class VocabService {
         meaning: body.meaning ?? '',
         example: body.example ?? '',
         note: body.note ?? '',
+        partOfSpeech: body.partOfSpeech ?? '',
+        synonyms: body.synonyms ?? '',
         trackId: body.trackId ?? null,
         clipStartSec: body.clipStartSec ?? null,
         clipEndSec: body.clipEndSec ?? null,

@@ -139,6 +139,8 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
             initial={{ word: draft.word, example: draft.example }}
             submitLabel="Lưu thẻ"
             autoFocus
+            autoLookup
+            lookupContext={draft.example}
             onCancel={() => onDraft(null)}
             onSubmit={save}
             extra={

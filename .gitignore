@@ -19,6 +19,8 @@ coverage/
 
 # App data
 backend/uploads/
+# Whisper binary and model (backend/scripts/install-whisper.ps1)
+backend/whisper/
 
 # Next.js generated
 next-env.d.ts
