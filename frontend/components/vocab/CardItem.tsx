@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { hasClip } from "@/hooks/useClipPlayer";
+import { useToast } from "@/hooks/useToast";
 import { type Card, type CardFields, updateCard } from "@/lib/api";
 import { formatPreciseTime } from "@/lib/format";
 import { cardStatus } from "@/lib/vocab";
@@ -22,6 +23,7 @@ interface CardItemProps {
 
 export function CardItem({ card, today, clipPlaying, onToggleClip, onChanged, onDelete }: CardItemProps) {
   const [editing, setEditing] = useState(false);
+  const toast = useToast();
   const status = cardStatus(card, today);
 
   if (editing) {
@@ -33,7 +35,9 @@ export function CardItem({ card, today, clipPlaying, onToggleClip, onChanged, on
           autoFocus
           onCancel={() => setEditing(false)}
           onSubmit={async (fields: CardFields) => {
-            onChanged(await updateCard(card.id, fields));
+            const updated = await updateCard(card.id, fields);
+            onChanged(updated);
+            toast.success(`Đã lưu thẻ "${updated.word}"`);
             setEditing(false);
           }}
         />

@@ -22,6 +22,7 @@ import {
   type TranscriptSummary,
   updateFolderDocument,
 } from "@/lib/api";
+import { useToast } from "@/hooks/useToast";
 import { ocrLines } from "@/lib/pdf";
 import { playlistOf } from "@/lib/sort";
 import { autoSegments, linesToTranscript, segmentLines } from "@/lib/transcript";
@@ -52,6 +53,7 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
+  const toast = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -94,8 +96,9 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
       setDoc(saved);
       setPdf(opened);
       setDocuments((d) => [saved, ...d]);
+      toast.success(`Đã lưu kết quả đọc "${fileName}"`);
     } catch (e) {
-      setError(errorText(e));
+      toast.error(errorText(e));
     }
   };
 
@@ -116,8 +119,9 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
       await deleteFolderDocument(summary.id);
       setDocuments((d) => d.filter((x) => x.id !== summary.id));
       if (doc?.id === summary.id) setDoc(null);
+      toast.success(`Đã xóa kết quả đọc "${summary.fileName}"`);
     } catch (e) {
-      setError(errorText(e));
+      toast.error(errorText(e));
     }
   };
 
@@ -177,9 +181,10 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
         results.push({ trackId: segment.trackId!, lines: transcript.length });
       }
       setCreated(results);
+      toast.success(`Đã lưu lời thoại cho ${results.length} bài`);
       setSummaries(await listTranscriptSummaries());
     } catch (e) {
-      setError(errorText(e));
+      toast.error(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -252,7 +257,7 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
 
           {created && (
             <div className="rounded-control bg-success-soft px-4 py-3 text-sm text-success-ink">
-              Đã tạo lời thoại cho {created.length} bài. Bước tiếp theo: soát chữ và khớp thời gian.
+              Bước tiếp theo: soát chữ và khớp thời gian cho từng bài.
               <ul className="mt-2 flex flex-col gap-1">
                 {created.map((c) => (
                   <li key={c.trackId}>

@@ -3,6 +3,7 @@ import { Fraunces, Geist_Mono, Nunito } from "next/font/google";
 import { Suspense } from "react";
 import { AppNav } from "@/components/nav/AppNav";
 import { NavTabs } from "@/components/nav/NavTabs";
+import { ToastProvider } from "@/components/toast/ToastProvider";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -37,7 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<NavTabs active={null} />}>
           <AppNav />
         </Suspense>
-        {children}
+        <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
   );

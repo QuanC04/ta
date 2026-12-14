@@ -15,6 +15,7 @@ import {
   transcribeTrack,
   type TranscriptLine,
 } from "@/lib/api";
+import { useToast } from "@/hooks/useToast";
 import { useWhisperJob } from "@/hooks/useWhisperJob";
 import { estimatedAlignSeconds } from "@/lib/align";
 import {
@@ -48,6 +49,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
   const [importingPdf, setImportingPdf] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -152,9 +154,10 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
       setLines(saved.lines.map(({ speaker, text, startSec, endSec }) => ({ speaker, text, startSec, endSec })));
       setExists(true);
       setDirty(false);
-      setMessage({ kind: "ok", text: `Đã lưu ${saved.lines.length} dòng.` });
+      setMessage(null); // e.g. "Bấm Lưu…" no longer applies
+      toast.success(`Đã lưu lời thoại (${saved.lines.length} dòng)`);
     } catch (e) {
-      setMessage({ kind: "error", text: errorText(e) });
+      toast.error(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -168,9 +171,10 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
       setLabel("");
       setExists(false);
       setDirty(false);
-      setMessage({ kind: "ok", text: "Đã xóa lời thoại." });
+      setMessage(null);
+      toast.success("Đã xóa lời thoại");
     } catch (e) {
-      setMessage({ kind: "error", text: errorText(e) });
+      toast.error(errorText(e));
     }
   };
 

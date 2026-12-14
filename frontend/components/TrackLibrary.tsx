@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useToast } from "@/hooks/useToast";
 import {
   ApiError,
   createFolder,
@@ -31,6 +32,7 @@ export function TrackLibrary() {
   const [transcripts, setTranscripts] = useState<Map<number, TranscriptSummary>>(new Map());
   const [filter, setFilter] = useState<FolderFilter>("all");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     const [t, f, s] = await Promise.all([listTracks(), listFolders(), listTranscriptSummaries()]);
@@ -67,13 +69,21 @@ export function TrackLibrary() {
   const selectedFolder = typeof filter === "number" ? folders.find((f) => f.id === filter) : undefined;
   const unfiledCount = tracks?.filter((t) => t.folderId === null).length ?? 0;
 
-  const act = async (action: () => Promise<unknown>, fallback: string) => {
+  /** Runs a change, tells how it went, then reloads the library. */
+  const act = async (action: () => Promise<unknown>, done: string, fallback: string) => {
     try {
       await action();
-      await load();
     } catch (e) {
-      window.alert(errorText(e, fallback));
+      toast.error(errorText(e, fallback));
+      return;
     }
+    toast.success(done);
+    await reload();
+  };
+
+  const folderLabel = (folderId: number | null) => {
+    const folder = folders.find((f) => f.id === folderId);
+    return folder ? `thư mục "${folder.name}"` : `"Chưa xếp"`;
   };
 
   return (
@@ -86,11 +96,13 @@ export function TrackLibrary() {
         onSelect={setFilter}
         onCreate={async (name, level) => {
           const folder = await createFolder(name, level);
+          toast.success(`Đã tạo thư mục "${folder.name}"`);
           await load();
           setFilter(folder.id);
         }}
         onUpdate={async (id, name, level) => {
-          await updateFolder(id, { name, level: level || null });
+          const folder = await updateFolder(id, { name, level: level || null });
+          toast.success(`Đã lưu thư mục "${folder.name}"`);
           await load();
         }}
         onDelete={async (folder) => {
@@ -98,7 +110,7 @@ export function TrackLibrary() {
             `Xóa thư mục "${folder.name}"? ${folder.trackCount} bài trong thư mục vẫn được giữ lại (chuyển sang "Chưa xếp").`,
           );
           if (!ok) return;
-          await act(() => deleteFolder(folder.id), "Xóa thư mục thất bại.");
+          await act(() => deleteFolder(folder.id), `Đã xóa thư mục "${folder.name}"`, "Xóa thư mục thất bại.");
           setFilter("all");
         }}
       />
@@ -108,7 +120,11 @@ export function TrackLibrary() {
         upload={async (file, onProgress) => {
           const track = await uploadTrack(file, { folderId: selectedFolder?.id ?? null, onProgress });
           await reload();
-          if (!track.duplicate) return;
+          if (!track.duplicate) {
+            toast.success(`Đã tải lên "${track.title}"`);
+            return;
+          }
+          // A duplicate keeps its longer note in the upload list instead of a toast.
           if (track.moved) return `Đã có trong "Chưa xếp" (bài "${track.title}"): đã chuyển vào ${selectedFolder ? `thư mục "${selectedFolder.name}"` : "thư mục này"}, không tải thêm.`;
           const where = folders.find((f) => f.id === track.folderId);
           return `Đã có trong thư viện: bài "${track.title}" (${where ? `thư mục "${where.name}"` : "Chưa xếp"}), không tải thêm.`;
@@ -139,11 +155,19 @@ export function TrackLibrary() {
                 track={t}
                 folders={folders}
                 transcript={transcripts.get(t.id)}
-                onRename={(track, title) => act(() => updateTrack(track.id, { title }), "Đổi tên thất bại.")}
-                onMove={(track, folderId) => act(() => updateTrack(track.id, { folderId }), "Chuyển thư mục thất bại.")}
+                onRename={(track, title) =>
+                  act(() => updateTrack(track.id, { title }), `Đã đổi tên thành "${title}"`, "Đổi tên thất bại.")
+                }
+                onMove={(track, folderId) =>
+                  act(
+                    () => updateTrack(track.id, { folderId }),
+                    `Đã chuyển "${track.title}" vào ${folderLabel(folderId)}`,
+                    "Chuyển thư mục thất bại.",
+                  )
+                }
                 onDelete={async (track) => {
                   if (!window.confirm(`Xóa bài "${track.title}"? File MP3, bookmark và ghi chú của bài cũng bị xóa.`)) return;
-                  await act(() => deleteTrack(track.id), "Xóa thất bại.");
+                  await act(() => deleteTrack(track.id), `Đã xóa bài "${track.title}"`, "Xóa thất bại.");
                 }}
               />
             ))}

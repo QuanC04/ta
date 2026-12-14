@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CardForm } from "@/components/vocab/CardForm";
 import { SpeakButton } from "@/components/vocab/SpeakButton";
+import { useToast } from "@/hooks/useToast";
 import {
   ApiError,
   type Card,
@@ -20,7 +21,6 @@ import { Card as Panel } from "../ui/Card";
 import { fieldClass } from "../ui/field-styles";
 import { Kbd } from "../ui/Kbd";
 import { linkClass } from "../ui/link-styles";
-import { Notice } from "../ui/Notice";
 
 /** What V (or the button) captured: the selected text and the sentence around it. */
 export interface WordDraft {
@@ -53,7 +53,7 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
   const [cards, setCards] = useState<Card[]>([]);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -69,12 +69,6 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
       cancelled = true;
     };
   }, [trackId]);
-
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(null), 2500);
-    return () => clearTimeout(timer);
-  }, [saved]);
 
   const ownDeck = trackDeck(decks, trackId, trackTitle);
   const selectedDeck = deckChoice ?? (ownDeck ? String(ownDeck.id) : NEW_DECK);
@@ -99,7 +93,7 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
       clipEndSec: draft.clipEndSec,
     });
     setCards((list) => [...list, card].sort((a, b) => (a.clipStartSec ?? 0) - (b.clipStartSec ?? 0)));
-    setSaved(`Đã lưu "${card.word}" vào bộ thẻ ${card.deckName}`);
+    toast.success(`Đã lưu "${card.word}" vào bộ thẻ ${card.deckName}`);
     onDraft(null);
   };
 
@@ -122,12 +116,6 @@ export function TrackWordsPanel({ trackId, trackTitle, draft, captureDraft, onDr
           )}
         </div>
       </div>
-
-      {saved && (
-        <Notice tone="success" className="animate-fade-in">
-          {saved}
-        </Notice>
-      )}
 
       {draft && (
         <div

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
+import { useToast } from "@/hooks/useToast";
 import { ApiError, createDeck, type Deck, listDecks, listTracks, type Track } from "@/lib/api";
 import { waitingLabel } from "@/lib/vocab";
 import { Button } from "../ui/Button";
@@ -19,6 +20,7 @@ export function DeckList() {
   const [trackId, setTrackId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const toast = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +42,8 @@ export function DeckList() {
     if (!name.trim()) return;
     setFormError(null);
     try {
-      await createDeck(name.trim(), trackId ? Number(trackId) : null);
+      const deck = await createDeck(name.trim(), trackId ? Number(trackId) : null);
+      toast.success(`Đã tạo bộ thẻ "${deck.name}"`);
       setName("");
       setTrackId("");
       setVersion((v) => v + 1);

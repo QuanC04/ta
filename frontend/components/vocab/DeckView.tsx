@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ChangeEvent, useEffect, useMemo, useState } from "react";
 import { useClipPlayer } from "@/hooks/useClipPlayer";
+import { useToast } from "@/hooks/useToast";
 import {
   ApiError,
   type Card,
@@ -41,11 +42,11 @@ export function DeckView({ deckId }: { deckId: number }) {
   const [cards, setCards] = useState<Card[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [version, setVersion] = useState(0);
   const clip = useClipPlayer();
+  const toast = useToast();
   const today = localDay();
 
   useEffect(() => {
@@ -76,9 +77,8 @@ export function DeckView({ deckId }: { deckId: number }) {
     const file = event.target.files?.[0];
     event.target.value = ""; // the same file can be picked again
     if (!file) return;
-    setMessage(null);
     if (file.size > MAX_CSV_BYTES) {
-      setMessage("File quá lớn (tối đa khoảng 1 MB).");
+      toast.error("File quá lớn (tối đa khoảng 1 MB).");
       return;
     }
     try {
@@ -86,10 +86,10 @@ export function DeckView({ deckId }: { deckId: number }) {
       const parts = [`Đã thêm ${result.added} thẻ`];
       if (result.duplicates) parts.push(`bỏ qua ${result.duplicates} từ đã có`);
       if (result.invalid) parts.push(`${result.invalid} dòng lỗi (thiếu từ hoặc quá dài)`);
-      setMessage(`${parts.join(", ")}.`);
+      (result.added > 0 ? toast.success : toast.info)(`${parts.join(", ")}.`);
       refresh();
     } catch (e) {
-      setMessage(e instanceof ApiError ? e.message : "Không nhập được file.");
+      toast.error(e instanceof ApiError ? e.message : "Không nhập được file.");
     }
   };
 
@@ -98,9 +98,10 @@ export function DeckView({ deckId }: { deckId: number }) {
     try {
       await deleteCard(card.id);
       setCards((list) => list.filter((c) => c.id !== card.id));
+      toast.success(`Đã xóa thẻ "${card.word}"`);
       refresh();
     } catch (e) {
-      setMessage(e instanceof ApiError ? e.message : "Không xóa được thẻ.");
+      toast.error(e instanceof ApiError ? e.message : "Không xóa được thẻ.");
     }
   };
 
@@ -108,9 +109,10 @@ export function DeckView({ deckId }: { deckId: number }) {
     if (!deck || !window.confirm(`Xóa bộ thẻ "${deck.name}" và ${deck.cardCount} thẻ trong đó? Không hoàn tác được.`)) return;
     try {
       await deleteDeck(deckId);
+      toast.success(`Đã xóa bộ thẻ "${deck.name}"`);
       router.push("/vocab");
     } catch (e) {
-      setMessage(e instanceof ApiError ? e.message : "Không xóa được bộ thẻ.");
+      toast.error(e instanceof ApiError ? e.message : "Không xóa được bộ thẻ.");
     }
   };
 
@@ -173,7 +175,6 @@ export function DeckView({ deckId }: { deckId: number }) {
                 Xóa bộ thẻ
               </Button>
             </div>
-            {message && <Notice tone="accent">{message}</Notice>}
           </header>
 
           <details
@@ -189,6 +190,7 @@ export function DeckView({ deckId }: { deckId: number }) {
                 onSubmit={async (fields) => {
                   const card = await createCard({ deckId, ...fields });
                   setCards((list) => [card, ...list]);
+                  toast.success(`Đã thêm thẻ "${card.word}"`);
                   refresh();
                 }}
               />
@@ -248,11 +250,13 @@ function DeckSettings({
   const [name, setName] = useState(deck.name);
   const [trackId, setTrackId] = useState(deck.trackId === null ? "" : String(deck.trackId));
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   const save = async () => {
     if (!name.trim()) return;
     try {
       await updateDeck(deck.id, { name: name.trim(), trackId: trackId ? Number(trackId) : null });
+      toast.success(`Đã lưu bộ thẻ "${name.trim()}"`);
       onSaved();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Không lưu được.");
