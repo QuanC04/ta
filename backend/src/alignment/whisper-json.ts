@@ -19,10 +19,10 @@ const whisperJsonSchema = z.object({
   ),
 });
 
-const HAS_WORD_CHARACTER = /[\p{L}\p{N}]/u;
+export const HAS_WORD_CHARACTER = /[\p{L}\p{N}]/u;
 /** Symbols said before a word: " £" + "950" is one word, "£950". */
 const LEADING_SYMBOL = /^[£$€¥#"“‘'([]+$/;
-const ENDS_WITH_PUNCTUATION = /[.?!,;:…]["”')\]]*$/;
+export const ENDS_WITH_PUNCTUATION = /[.?!,;:…]["”')\]]*$/;
 /**
  * Silence between two segments that ends a sentence Whisper left without a full stop, when the
  * next segment starts with a capital ("…on your website" / "And was wondering…"). A segment

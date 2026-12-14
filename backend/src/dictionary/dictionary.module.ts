@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { DictionaryController } from './dictionary.controller.js';
 import { DictionaryService } from './dictionary.service.js';
-import { fetchProvider } from './fetch.js';
+import { fetchProvider } from '../common/fetch.js';
 import { FreeDictionaryClient } from './free-dictionary.client.js';
 import { GEMINI_OPTIONS, GeminiClient, type GeminiOptions } from './gemini.client.js';
 

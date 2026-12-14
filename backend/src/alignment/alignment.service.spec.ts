@@ -9,7 +9,7 @@ import type { TracksService } from '../tracks/tracks.service.js';
 import { ALIGN_LEAD_SEC, MAX_ALIGN_CELLS, type TimedWord } from './align.js';
 import { AlignmentService } from './alignment.service.js';
 import type { TrackWordsRepository } from './track-words.repository.js';
-import type { WhisperRunner } from './whisper.runner.js';
+import type { SpeechRecognizer } from './speech-recognizer.js';
 
 const heardWords: TimedWord[] = [
   { text: 'Hello?', start: 14, end: 14.5 },
@@ -33,7 +33,7 @@ function setup(options: { stored?: { model: string; words: TimedWord[] }; instal
   const service = new AlignmentService(
     tracks as unknown as TracksService,
     trackWords as unknown as TrackWordsRepository,
-    whisper as unknown as WhisperRunner,
+    whisper as unknown as SpeechRecognizer,
   );
   return { tracks, trackWords, whisper, service, signal: new AbortController().signal };
 }

@@ -45,7 +45,20 @@ export const envSchema = z.object({
   R2_ACCESS_KEY_ID: z.string().trim().default(''),
   R2_SECRET_ACCESS_KEY: z.string().trim().default(''),
   R2_BUCKET: z.string().trim().default(''),
+
+  // Optional: Whisper on Cloudflare Workers AI instead of whisper.cpp on this machine. With a token
+  // (Workers AI Read + Edit), syncing and transcribing go to Cloudflare; the account defaults to R2's.
+  WORKERS_AI_TOKEN: z.string().trim().default(''),
+  WORKERS_AI_ACCOUNT_ID: z.string().trim().default(''),
+  WORKERS_AI_MODEL: z.string().trim().min(1).default('@cf/openai/whisper-large-v3-turbo'),
 }).superRefine((env, ctx) => {
+  if (env.WORKERS_AI_TOKEN !== '' && env.WORKERS_AI_ACCOUNT_ID === '' && env.R2_ACCOUNT_ID === '') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['WORKERS_AI_ACCOUNT_ID'],
+      message: 'WORKERS_AI_TOKEN needs the Cloudflare account: set WORKERS_AI_ACCOUNT_ID (or R2_ACCOUNT_ID)',
+    });
+  }
   const missing = R2_SETTINGS.filter((name) => env[name] === '');
   if (missing.length > 0 && missing.length < R2_SETTINGS.length) {
     ctx.addIssue({

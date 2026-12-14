@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { FETCH, type FetchFn } from './fetch.js';
+import { FETCH, type FetchFn } from '../common/fetch.js';
 import { joinPhonetics, pickPhonetic, type Pronunciation, slashed } from './phonetic.js';
 import { cleanSense, isEmptySense, MAX_SYNONYMS, type WordSense } from './word-info.js';
 

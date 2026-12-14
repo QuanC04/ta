@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -18,7 +19,7 @@ import type {
   TranscribeResponse,
 } from './alignment.schemas.js';
 import { TrackWordsRepository } from './track-words.repository.js';
-import { WhisperRunner } from './whisper.runner.js';
+import { SpeechRecognizer } from './speech-recognizer.js';
 
 interface Heard {
   words: TimedWord[];
@@ -42,7 +43,7 @@ export class AlignmentService {
   constructor(
     private readonly tracks: TracksService,
     private readonly trackWords: TrackWordsRepository,
-    private readonly whisper: WhisperRunner,
+    private readonly whisper: SpeechRecognizer,
   ) {}
 
   async status(): Promise<AlignmentStatus> {
@@ -114,6 +115,7 @@ export class AlignmentService {
       return await this.whisper.transcribe(audioPath, signal);
     } catch (error) {
       if (signal.aborted) throw error; // the browser gave up: nobody reads the answer
+      if (error instanceof HttpException) throw error; // e.g. Workers AI's limit: its own message
       this.logger.error(`Whisper failed on track ${trackId}`, error instanceof Error ? error.stack : String(error));
       const timedOut = (error as { killed?: boolean } | null)?.killed === true;
       throw new InternalServerErrorException(

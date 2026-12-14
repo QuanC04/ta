@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { configureApp } from '../src/app.setup.js';
 import { DictionaryModule } from '../src/dictionary/dictionary.module.js';
-import { FETCH } from '../src/dictionary/fetch.js';
+import { FETCH } from '../src/common/fetch.js';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

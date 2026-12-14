@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { TimedWord } from './align.js';
+import { SpeechRecognizer } from './speech-recognizer.js';
 import { dtwPreset, wordsFromWhisperJson } from './whisper-json.js';
 
 export const WHISPER_OPTIONS = Symbol('WHISPER_OPTIONS');
@@ -30,13 +31,15 @@ export const execFileProvider = { provide: EXEC_FILE, useValue: promisify(execFi
 /** A 30-minute track takes a few minutes on a laptop CPU; past this something is wrong. */
 export const WHISPER_TIMEOUT_MS = 20 * 60_000;
 
-/** Runs whisper.cpp on an audio file and returns the words it heard, with their times. */
+/** Runs whisper.cpp on this machine and returns the words it heard, with their times. */
 @Injectable()
-export class WhisperRunner {
+export class WhisperRunner extends SpeechRecognizer {
   constructor(
     @Inject(WHISPER_OPTIONS) private readonly options: WhisperOptions,
     @Inject(EXEC_FILE) private readonly exec: ExecFileFn,
-  ) {}
+  ) {
+    super();
+  }
 
   /** Stored with the words, so changing the model hears the track again: "ggml-base.en". */
   get model(): string {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import request from 'supertest';
 import { AlignmentModule } from '../src/alignment/alignment.module.js';
 import { TrackWordsRepository } from '../src/alignment/track-words.repository.js';
-import { WhisperRunner } from '../src/alignment/whisper.runner.js';
+import { SpeechRecognizer } from '../src/alignment/speech-recognizer.js';
 import type { TimedWord } from '../src/alignment/align.js';
 import { configureApp } from '../src/app.setup.js';
 import { TracksRepository } from '../src/tracks/tracks.repository.js';
@@ -66,7 +66,7 @@ describe('Alignment API (e2e, no MySQL, no Whisper)', () => {
       .useValue({})
       .overrideProvider(TrackWordsRepository)
       .useValue(trackWords)
-      .overrideProvider(WhisperRunner)
+      .overrideProvider(SpeechRecognizer)
       .useValue(whisper)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();

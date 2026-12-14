@@ -20,7 +20,7 @@ export function AutoAlignBar({ status, message, installed, elapsedSec, estimateS
   const running = status === "running";
   const hint =
     installed === false
-      ? "Whisper chưa được cài: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend."
+      ? "Whisper chưa được cài: chạy backend\\scripts\\install-whisper.ps1, hoặc đặt WORKERS_AI_TOKEN trong backend/.env để dùng Cloudflare Workers AI, rồi khởi động lại backend."
       : `Máy tự nghe bài và đặt mốc cho từng câu${estimateSec ? ` (lần đầu mất khoảng ${formatDuration(estimateSec)})` : ""}, rồi bạn nghe lại các câu có dấu ⚠.`;
 
   return (

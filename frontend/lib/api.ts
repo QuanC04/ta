@@ -263,12 +263,16 @@ export interface AlignmentStatus {
   model: string;
 }
 
+/** 429 from Workers AI: too many requests this minute, or the free allocation of the day is used up. */
+const WORKERS_AI_LIMIT = "Đã hết lượt dùng Cloudflare Workers AI (trong phút này hoặc phần miễn phí của hôm nay). Thử lại sau.";
+
 export const getAlignmentStatus = () => request<AlignmentStatus>("/alignment", { cache: "no-store" });
 
 /** Start times for these line texts; takes a minute or more when Whisper must listen to the track. */
 export const alignTranscript = (trackId: number, lines: string[], force: boolean, signal?: AbortSignal) =>
   request<AlignResult>(`/tracks/${trackId}/align`, { ...json("POST", { lines, force }), signal }, {
-    503: "Whisper chưa được cài trên máy chạy backend: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend.",
+    503: "Whisper chưa được cài trên máy chạy backend: chạy backend\\scripts\\install-whisper.ps1, hoặc đặt WORKERS_AI_TOKEN trong backend/.env để dùng Cloudflare Workers AI, rồi khởi động lại backend.",
+    429: WORKERS_AI_LIMIT,
     409: "Whisper đang nghe một bài khác, đợi xong rồi thử lại.",
     500: "Whisper không xử lý được bài này (xem log của backend).",
     400: "Lời thoại quá dài hoặc không hợp lệ để tự khớp.",
@@ -292,7 +296,8 @@ export interface TranscribeResult {
 /** The words Whisper hears in the track, to build a transcript from; takes a minute or more the first time. */
 export const transcribeTrack = (trackId: number, force: boolean, signal?: AbortSignal) =>
   request<TranscribeResult>(`/tracks/${trackId}/transcribe`, { ...json("POST", { force }), signal }, {
-    503: "Whisper chưa được cài trên máy chạy backend: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend.",
+    503: "Whisper chưa được cài trên máy chạy backend: chạy backend\\scripts\\install-whisper.ps1, hoặc đặt WORKERS_AI_TOKEN trong backend/.env để dùng Cloudflare Workers AI, rồi khởi động lại backend.",
+    429: WORKERS_AI_LIMIT,
     409: "Whisper đang nghe một bài khác, đợi xong rồi thử lại.",
     500: "Whisper không xử lý được bài này (xem log của backend).",
   });

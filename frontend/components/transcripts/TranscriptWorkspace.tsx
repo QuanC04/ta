@@ -118,7 +118,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
 
   const transcribe = () => {
     if (transcriber.installed === false) {
-      setMessage({ kind: "error", text: "Whisper chưa được cài: chạy backend\\scripts\\install-whisper.ps1 rồi khởi động lại backend." });
+      setMessage({ kind: "error", text: "Whisper chưa được cài: chạy backend\\scripts\\install-whisper.ps1, hoặc đặt WORKERS_AI_TOKEN trong backend/.env để dùng Cloudflare Workers AI, rồi khởi động lại backend." });
       return;
     }
     if (lines.length > 0 && !window.confirm(`Whisper sẽ nghe bài và thay ${lines.length} dòng hiện có bằng lời chép được. Tiếp tục?`)) return;

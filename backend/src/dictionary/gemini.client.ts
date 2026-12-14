@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { FETCH, type FetchFn } from './fetch.js';
+import { FETCH, type FetchFn } from '../common/fetch.js';
 import { cleanSense, MAX_SYNONYMS, type WordSense } from './word-info.js';
 
 /** Gemini Interactions API (https://aistudio.google.com/api-reference/interactions-api). */

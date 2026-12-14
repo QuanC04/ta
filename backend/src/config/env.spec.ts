@@ -20,3 +20,20 @@ describe('envSchema: R2 settings', () => {
     expect(result.error?.issues[0].message).toContain('R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY');
   });
 });
+
+describe('envSchema: Workers AI settings', () => {
+  it('uses whisper-large-v3-turbo, with the account of R2 when none of its own is set', () => {
+    expect(envSchema.parse({ ...base, ...r2, WORKERS_AI_TOKEN: 'token' })).toMatchObject({
+      WORKERS_AI_MODEL: '@cf/openai/whisper-large-v3-turbo',
+      WORKERS_AI_ACCOUNT_ID: '',
+    });
+    expect(envSchema.safeParse({ ...base, WORKERS_AI_TOKEN: 'token', WORKERS_AI_ACCOUNT_ID: 'acc' }).success).toBe(true);
+  });
+
+  it('refuses a token without any Cloudflare account', () => {
+    const result = envSchema.safeParse({ ...base, WORKERS_AI_TOKEN: 'token' });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toContain('WORKERS_AI_ACCOUNT_ID');
+  });
+});

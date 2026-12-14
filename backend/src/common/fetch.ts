@@ -1,4 +1,4 @@
-/** The HTTP client the dictionary clients use; tests provide `vi.fn()` instead. */
+/** The HTTP client of the clients that call other services (dictionaries, Workers AI); tests provide `vi.fn()` instead. */
 export const FETCH = Symbol('FETCH');
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
