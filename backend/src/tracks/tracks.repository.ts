@@ -47,6 +47,11 @@ export class TracksRepository {
     return result.affectedRows > 0;
   }
 
+  /** Records the hash of a track's MP3, for tracks stored before hashes were kept. */
+  async setSha256(id: number, sha256: string): Promise<void> {
+    await this.db.update(tracks).set({ sha256 }).where(eq(tracks.id, id));
+  }
+
   /** Returns false when no row has this id. */
   async delete(id: number): Promise<boolean> {
     const [result] = await this.db.delete(tracks).where(eq(tracks.id, id));

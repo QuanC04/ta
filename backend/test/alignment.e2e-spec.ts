@@ -21,10 +21,11 @@ const heard: TimedWord[] = [
   { text: 'Clive.', start: 16.3, end: 16.6 },
 ];
 const tracks = {
-  audioPath: vi.fn(async (id: number) => {
+  findOne: vi.fn(async (id: number) => {
     if (id !== 1) throw new NotFoundException('Track not found');
-    return 'D:\\uploads\\track-1.mp3';
+    return { id };
   }),
+  withAudioFile: vi.fn((_id: number, use: (path: string) => Promise<unknown>) => use('D:\\uploads\\track-1.mp3')),
 };
 const stored = new Map<number, { model: string; words: TimedWord[] }>();
 const trackWords = {

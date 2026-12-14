@@ -62,8 +62,18 @@ async function request<T>(path: string, init?: RequestInit, messages?: StatusMes
   return body as T;
 }
 
+/** For <audio>: the API route, which serves the MP3 or redirects to a signed R2 link. */
 export function audioSrc(track: Pick<Track, "audioUrl">): string {
   return `${API_URL}${track.audioUrl}`;
+}
+
+/**
+ * A URL to fetch() a track's MP3 bytes from (the waveform needs them): the signed R2 link itself,
+ * since fetching through the API's redirect would reach R2 with `Origin: null`, which its CORS refuses.
+ */
+export async function audioFetchUrl(trackId: number): Promise<string> {
+  const { url } = await request<{ url: string }>(`/tracks/${trackId}/audio/link`, { cache: "no-store" });
+  return /^https?:\/\//i.test(url) ? url : `${API_URL}${url}`;
 }
 
 export const listTracks = () => request<Track[]>("/tracks", { cache: "no-store" });

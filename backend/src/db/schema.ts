@@ -1,4 +1,5 @@
 import {
+  char,
   date,
   double,
   index,
@@ -20,7 +21,10 @@ export const folders = mysqlTable('folders', {
   createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
 });
 
-/** One uploaded listening track. The MP3 itself lives on disk under UPLOAD_DIR/fileName. */
+/**
+ * One uploaded listening track. The MP3 itself is on the audio disk (the R2 bucket, or
+ * UPLOAD_DIR on this machine) under the key `fileName`.
+ */
 export const tracks = mysqlTable(
   'tracks',
   {
@@ -29,6 +33,8 @@ export const tracks = mysqlTable(
     originalName: varchar('original_name', { length: 255 }).notNull(),
     fileName: varchar('file_name', { length: 64 }).notNull().unique(),
     sizeBytes: int('size_bytes').notNull(),
+    /** SHA-256 of the MP3 (hex), to spot the same file uploaded again. Null until first computed. */
+    sha256: char({ length: 64 }),
     durationSec: double('duration_sec'),
     positionSec: double('position_sec').notNull().default(0),
     playbackRate: double('playback_rate').notNull().default(1),

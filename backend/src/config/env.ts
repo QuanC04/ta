@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const R2_SETTINGS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'] as const;
+
 /**
  * Environment variables the backend needs. Copy `.env.example` to `.env`
  * and fill in `DATABASE_URL` before starting the app.
@@ -36,6 +38,22 @@ export const envSchema = z.object({
   WHISPER_CLI: z.string().trim().min(1).default('whisper/whisper-cli.exe'),
   WHISPER_MODEL: z.string().trim().min(1).default('whisper/ggml-base.en.bin'),
   WHISPER_THREADS: z.coerce.number().int().min(1).max(64).default(4),
+
+  // Optional: a Cloudflare R2 bucket for the MP3s. With all four set, uploads go to the bucket and
+  // the browser plays them from signed links; with none, MP3s stay on disk in UPLOAD_DIR.
+  R2_ACCOUNT_ID: z.string().trim().default(''),
+  R2_ACCESS_KEY_ID: z.string().trim().default(''),
+  R2_SECRET_ACCESS_KEY: z.string().trim().default(''),
+  R2_BUCKET: z.string().trim().default(''),
+}).superRefine((env, ctx) => {
+  const missing = R2_SETTINGS.filter((name) => env[name] === '');
+  if (missing.length > 0 && missing.length < R2_SETTINGS.length) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [missing[0]],
+      message: `R2 is only partly set up: fill in ${missing.join(', ')} in backend/.env, or clear every R2_* value to keep MP3s on disk`,
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

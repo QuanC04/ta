@@ -3,21 +3,26 @@ import { ConfigService } from '@nestjs/config';
 import { MulterModule } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { diskStorage } from 'multer';
 import type { Env } from '../config/env.js';
+import { AudioStoreModule } from '../storage/audio-store.module.js';
 import { TracksController } from './tracks.controller.js';
 import { TracksRepository } from './tracks.repository.js';
 import { TracksService } from './tracks.service.js';
 
 const MP3_MIME_TYPES = new Set(['audio/mpeg', 'audio/mp3', 'audio/mpeg3', 'audio/x-mpeg-3']);
 
+/** Where an upload waits while it is checked, before it goes to the audio disk. */
+export const INCOMING_DIR = '.incoming';
+
 @Module({
   imports: [
+    AudioStoreModule,
     MulterModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => {
-        const destination = resolve(process.cwd(), config.get('UPLOAD_DIR', { infer: true }));
+        const destination = join(resolve(process.cwd(), config.get('UPLOAD_DIR', { infer: true })), INCOMING_DIR);
         mkdirSync(destination, { recursive: true });
         return {
           // Stream to disk so a large MP3 never sits in memory; we choose the name, never the client.
@@ -38,7 +43,7 @@ const MP3_MIME_TYPES = new Set(['audio/mpeg', 'audio/mp3', 'audio/mpeg3', 'audio
   ],
   controllers: [TracksController],
   providers: [TracksService, TracksRepository],
-  // AlignmentModule needs the path of a track's MP3.
+  // AlignmentModule runs Whisper on a track's MP3.
   exports: [TracksService],
 })
 export class TracksModule {}

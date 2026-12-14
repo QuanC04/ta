@@ -5,26 +5,25 @@ import {
   NotFoundException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { access, unlink } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
-import type { Env } from '../config/env.js';
+import { unlink } from 'node:fs/promises';
 import type { Track } from '../db/schema.js';
+import { MYSQL_MISSING_PARENT, mysqlErrorCode } from '../db/errors.js';
+import { AudioStore } from '../storage/audio-store.js';
 import { sha256File } from './file-hash.js';
 import { fileLooksLikeMp3, titleFromFileName } from './mp3.js';
-import { type TrackResponse, toTrackResponse } from './track.response.js';
+import { audioUrlOf, type TrackResponse, toTrackResponse } from './track.response.js';
 import { TracksRepository } from './tracks.repository.js';
 import type { CreateTrack, UpdateProgress, UpdateTrack } from './tracks.schemas.js';
-import { MYSQL_MISSING_PARENT, mysqlErrorCode } from '../db/errors.js';
 
 /** A folderId that points nowhere fails the foreign key: answer 400, not 500. */
 function mapFolderError(error: unknown): unknown {
   return mysqlErrorCode(error) === MYSQL_MISSING_PARENT ? new BadRequestException('Folder not found') : error;
 }
 
-/** The part of a Multer file the service needs. */
+/** The part of a Multer file the service needs: the upload, waiting on this machine. */
 export interface StoredUpload {
   originalname: string;
+  /** Becomes the key of the MP3 on the audio disk. */
   filename: string;
   path: string;
   size: number;
@@ -37,17 +36,17 @@ export interface DuplicateTrack extends TrackResponse {
   moved: boolean;
 }
 
+/** Where the browser gets a track's MP3: a signed bucket link, or the API's own audio route. */
+export type AudioSource = { url: string } | { key: string };
+
 @Injectable()
 export class TracksService {
   private readonly logger = new Logger(TracksService.name);
-  readonly uploadDir: string;
 
   constructor(
     private readonly tracks: TracksRepository,
-    config: ConfigService<Env, true>,
-  ) {
-    this.uploadDir = resolve(process.cwd(), config.get('UPLOAD_DIR', { infer: true }));
-  }
+    private readonly audio: AudioStore,
+  ) {}
 
   async findAll(): Promise<TrackResponse[]> {
     const rows = await this.tracks.findAll();
@@ -55,15 +54,13 @@ export class TracksService {
   }
 
   async findOne(id: number): Promise<TrackResponse> {
-    const row = await this.tracks.findById(id);
-    if (!row) throw new NotFoundException('Track not found');
-    return toTrackResponse(row);
+    return toTrackResponse(await this.require(id));
   }
 
   /**
-   * Registers a file Multer already wrote to disk; removes it again if it is rejected. The same
-   * MP3 uploaded again is not stored twice: the track that has it comes back instead, moved into
-   * the upload's folder when it had none.
+   * Checks an upload Multer left on this machine and moves it to the audio disk; the local
+   * copy is always removed. The same MP3 uploaded again is not stored twice: the track that
+   * has it comes back instead, moved into the upload's folder when it had none.
    */
   async create(file: StoredUpload | undefined, options: CreateTrack = {}): Promise<TrackResponse | DuplicateTrack> {
     if (!file) throw new BadRequestException('Send the MP3 in the "file" field');
@@ -71,25 +68,34 @@ export class TracksService {
       if (!(await fileLooksLikeMp3(file.path))) {
         throw new UnsupportedMediaTypeException('The file is not an MP3');
       }
-      const existing = await this.findSameFile(file);
+      const sha256 = await sha256File(file.path);
+      const existing = await this.findSameFile(file.size, sha256);
       if (existing) {
-        await this.removeFile(file.path);
         const moved = options.folderId !== undefined && existing.folderId === null;
         if (moved) await this.tracks.update(existing.id, { folderId: options.folderId });
         this.logger.log(`"${file.originalname}" is already track ${existing.id}: not stored again`);
         return { ...toTrackResponse(moved ? { ...existing, folderId: options.folderId ?? null } : existing), duplicate: true, moved };
       }
-      const row = await this.tracks.create({
-        title: options.title?.trim() || titleFromFileName(file.originalname),
-        originalName: file.originalname.slice(0, 255),
-        fileName: file.filename,
-        sizeBytes: file.size,
-        folderId: options.folderId ?? null,
-      });
-      return toTrackResponse(row);
+
+      await this.audio.save(file.filename, file.path, file.size);
+      try {
+        const row = await this.tracks.create({
+          title: options.title?.trim() || titleFromFileName(file.originalname),
+          originalName: file.originalname.slice(0, 255),
+          fileName: file.filename,
+          sizeBytes: file.size,
+          sha256,
+          folderId: options.folderId ?? null,
+        });
+        return toTrackResponse(row);
+      } catch (error) {
+        await this.removeAudio(file.filename);
+        throw error;
+      }
     } catch (error) {
-      await this.removeFile(file.path);
       throw mapFolderError(error);
+    } finally {
+      await this.removeUpload(file.path);
     }
   }
 
@@ -106,8 +112,7 @@ export class TracksService {
   }
 
   async updateProgress(id: number, changes: UpdateProgress): Promise<TrackResponse> {
-    const row = await this.tracks.findById(id);
-    if (!row) throw new NotFoundException('Track not found');
+    const row = await this.require(id);
     const duration = changes.durationSec ?? row.durationSec;
     const next = { ...changes };
     if (next.positionSec !== undefined && duration) {
@@ -118,46 +123,67 @@ export class TracksService {
   }
 
   async remove(id: number): Promise<void> {
-    const row = await this.tracks.findById(id);
-    if (!row) throw new NotFoundException('Track not found');
+    const row = await this.require(id);
     if (!(await this.tracks.delete(id))) throw new NotFoundException('Track not found');
-    await this.removeFile(this.pathOf(row.fileName));
+    await this.removeAudio(row.fileName);
   }
 
-  /** Absolute path of a track's MP3, checked to exist. */
-  async audioPath(id: number): Promise<string> {
+  /** Where to send the browser for a track's MP3. */
+  async audioSource(id: number): Promise<AudioSource> {
+    const row = await this.require(id);
+    const url = await this.audio.link(row.fileName);
+    return url ? { url } : { key: row.fileName };
+  }
+
+  /** A URL the frontend can fetch() the MP3 from: the signed bucket link, or the API's audio route. */
+  async audioLink(id: number): Promise<{ url: string }> {
+    const source = await this.audioSource(id);
+    return { url: 'url' in source ? source.url : audioUrlOf(id) };
+  }
+
+  /** Runs `use` with the track's MP3 as a file on this machine (a temporary copy when it is in R2). */
+  async withAudioFile<T>(id: number, use: (path: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const row = await this.require(id);
+    return this.audio.withLocalFile(row.fileName, use, signal);
+  }
+
+  private async require(id: number): Promise<Track> {
     const row = await this.tracks.findById(id);
     if (!row) throw new NotFoundException('Track not found');
-    const path = this.pathOf(row.fileName);
-    try {
-      await access(path);
-    } catch {
-      throw new NotFoundException('Audio file is missing on disk');
-    }
-    return path;
+    return row;
   }
 
-  /** The track whose MP3 has exactly the uploaded bytes (same size, then same SHA-256), if any. */
-  private async findSameFile(file: StoredUpload): Promise<Track | undefined> {
-    const candidates = await this.tracks.findBySize(file.size);
-    if (candidates.length === 0) return undefined;
-    const hash = await sha256File(file.path);
-    for (const row of candidates) {
-      try {
-        if ((await sha256File(this.pathOf(row.fileName))) === hash) return row;
-      } catch {
-        // Its file is gone from disk: not a copy of anything.
-      }
+  /** The track whose MP3 has exactly these bytes (same size, then same SHA-256), if any. */
+  private async findSameFile(size: number, sha256: string): Promise<Track | undefined> {
+    for (const row of await this.tracks.findBySize(size)) {
+      if ((row.sha256 ?? (await this.hashStoredFile(row))) === sha256) return row;
     }
     return undefined;
   }
 
-  /** basename() keeps a stored name from ever pointing outside the upload folder. */
-  private pathOf(fileName: string): string {
-    return join(this.uploadDir, basename(fileName));
+  /** Hashes the MP3 of a track stored before hashes were kept, and keeps the hash. */
+  private async hashStoredFile(row: Track): Promise<string | undefined> {
+    let sha256: string;
+    try {
+      sha256 = await this.audio.sha256(row.fileName);
+    } catch (error) {
+      if (error instanceof NotFoundException) return undefined; // its file is gone: not a copy of anything
+      throw error;
+    }
+    await this.tracks.setSha256(row.id, sha256);
+    return sha256;
   }
 
-  private async removeFile(path: string): Promise<void> {
+  /** Best effort: a file left behind only takes space. */
+  private async removeAudio(key: string): Promise<void> {
+    try {
+      await this.audio.remove(key);
+    } catch (error) {
+      this.logger.warn(`Could not delete the MP3 ${key}: ${(error as Error).message}`);
+    }
+  }
+
+  private async removeUpload(path: string): Promise<void> {
     try {
       await unlink(path);
     } catch (error) {

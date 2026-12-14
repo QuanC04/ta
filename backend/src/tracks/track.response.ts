@@ -27,6 +27,11 @@ export function toTrackResponse(track: Track): TrackResponse {
     folderId: track.folderId,
     createdAt: track.createdAt.toISOString(),
     lastPlayedAt: track.lastPlayedAt ? track.lastPlayedAt.toISOString() : null,
-    audioUrl: `/tracks/${track.id}/audio`,
+    audioUrl: audioUrlOf(track.id),
   };
+}
+
+/** The API route that plays a track: it serves the MP3, or redirects to a signed R2 link. */
+export function audioUrlOf(id: number): string {
+  return `/tracks/${id}/audio`;
 }

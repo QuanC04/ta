@@ -4,16 +4,19 @@ import {
   Delete,
   Get,
   HttpCode,
-  NotFoundException,
   Param,
   Patch,
   Post,
+  Req,
   Res,
+  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Response } from 'express';
+import { serveFile, StorageDisk } from '@nestjs/storage';
+import type { Request, Response } from 'express';
+import { AUDIO_CACHE_CONTROL, AUDIO_LINK_CACHE_CONTROL } from '../storage/audio-store.js';
 import { TracksService } from './tracks.service.js';
 import {
   type CreateTrack,
@@ -27,7 +30,10 @@ import {
 
 @Controller('tracks')
 export class TracksController {
-  constructor(private readonly tracks: TracksService) {}
+  constructor(
+    private readonly tracks: TracksService,
+    private readonly disk: StorageDisk,
+  ) {}
 
   @Get()
   findAll() {
@@ -77,29 +83,31 @@ export class TracksController {
   }
 
   /**
-   * Streams the MP3. Express's sendFile answers Range requests with 206 Partial
-   * Content, which the browser's <audio> element needs to seek.
+   * Plays the MP3. From R2: a redirect to a signed link, so the browser downloads from the bucket
+   * itself. From a local disk: the bytes, with Range requests (206) for the <audio> element to seek.
    */
   @Get(':id/audio')
-  async audio(@Param('id', { schema: trackIdSchema }) id: number, @Res() res: Response): Promise<void> {
-    const path = await this.tracks.audioPath(id);
-    await new Promise<void>((resolve, reject) => {
-      res.sendFile(
-        path,
-        {
-          acceptRanges: true,
-          headers: {
-            'Content-Type': 'audio/mpeg',
-            'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'private, max-age=3600',
-          },
-        },
-        (error) => {
-          if (!error) return resolve();
-          if (res.headersSent) return resolve(); // client went away mid-stream
-          reject(new NotFoundException('Audio file is missing on disk'));
-        },
-      );
-    });
+  async audio(
+    @Param('id', { schema: trackIdSchema }) id: number,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile | undefined> {
+    const source = await this.tracks.audioSource(id);
+    if ('url' in source) {
+      res.status(302);
+      res.setHeader('Location', source.url);
+      res.setHeader('Cache-Control', AUDIO_LINK_CACHE_CONTROL);
+      return undefined;
+    }
+    return serveFile(this.disk, source.key, { req, res, disposition: 'inline', cacheControl: AUDIO_CACHE_CONTROL });
+  }
+
+  /**
+   * `{ url }` to fetch() the MP3 from (the waveform needs its bytes): fetching /audio would follow
+   * the redirect to R2 with `Origin: null`, which the bucket's CORS rules don't allow.
+   */
+  @Get(':id/audio/link')
+  audioLink(@Param('id', { schema: trackIdSchema }) id: number) {
+    return this.tracks.audioLink(id);
   }
 }

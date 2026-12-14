@@ -13,6 +13,11 @@ if (Test-Path $next) { Remove-Item -Recurse -Force $next }
 npx tsc -p tsconfig.build.json --outDir dist-prod.next --incremental false
 if ($LASTEXITCODE -ne 0) { throw 'Build failed: the running backend was not changed' }
 
+# With R2 set up in .env, MP3s still only on this machine go to the bucket before the new build
+# starts playing from it. Skips files already there; does nothing without R2.
+node (Join-Path $next 'tracks\copy-audio-to-r2.js')
+if ($LASTEXITCODE -ne 0) { throw 'Copying MP3s to R2 failed: the running backend was not changed' }
+
 # Swap in the new build, then restart: start.ps1 picks it up within seconds.
 & (Join-Path $PSScriptRoot 'stop-server.ps1')
 $current = Join-Path $backend 'dist-prod'

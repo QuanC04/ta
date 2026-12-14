@@ -19,7 +19,11 @@ const heardWords: TimedWord[] = [
 const lines = ['Hello?', 'Hi, Clive.'];
 
 function setup(options: { stored?: { model: string; words: TimedWord[] }; installed?: boolean } = {}) {
-  const tracks = { audioPath: vi.fn().mockResolvedValue('D:\\uploads\\track.mp3') };
+  const tracks = {
+    findOne: vi.fn().mockResolvedValue({ id: 7 }),
+    // The MP3 as a file on this machine (a temporary copy when it is in R2).
+    withAudioFile: vi.fn((_id: number, use: (path: string) => Promise<unknown>) => use('D:\\uploads\\track.mp3')),
+  };
   const trackWords = { find: vi.fn().mockResolvedValue(options.stored), save: vi.fn().mockResolvedValue(undefined) };
   const whisper = {
     model: 'ggml-base.en',
@@ -70,7 +74,7 @@ describe('AlignmentService', () => {
 
   it('answers 404 for a missing track before anything else', async () => {
     const { tracks, whisper, service, signal } = setup();
-    tracks.audioPath.mockRejectedValue(new NotFoundException('Track not found'));
+    tracks.findOne.mockRejectedValue(new NotFoundException('Track not found'));
     await expect(service.align(9, { lines, force: false }, signal)).rejects.toBeInstanceOf(NotFoundException);
     expect(whisper.transcribe).not.toHaveBeenCalled();
   });
@@ -102,6 +106,14 @@ describe('AlignmentService', () => {
     );
     whisper.transcribe.mockRejectedValueOnce(Object.assign(new Error('Command failed'), { killed: true }));
     await expect(service.align(7, { lines, force: false }, signal)).rejects.toThrow('Whisper took too long');
+    await expect(service.align(7, { lines, force: false }, signal)).resolves.toBeDefined();
+  });
+
+  it('answers 404, not 500, when the MP3 is missing, and frees the slot', async () => {
+    const { tracks, whisper, service, signal } = setup();
+    tracks.withAudioFile.mockRejectedValueOnce(new NotFoundException('Audio file is missing'));
+    await expect(service.align(7, { lines, force: false }, signal)).rejects.toBeInstanceOf(NotFoundException);
+    expect(whisper.transcribe).not.toHaveBeenCalled();
     await expect(service.align(7, { lines, force: false }, signal)).resolves.toBeDefined();
   });
 

@@ -18,10 +18,13 @@ Trình duyệt ──► frontend (Next.js 16, cổng 3001)
                     ▼
                backend (NestJS 12, cổng 3000)
                  ├─► MySQL 8 (thông tin bài nghe, tiến độ)  ← DATABASE_URL trong backend/.env
-                 └─► backend/uploads/  (file MP3, tên do server đặt: <uuid>.mp3)
+                 └─► file MP3 (tên do server đặt: <uuid>.mp3):
+                       Cloudflare R2 (bucket, khi đặt R2_* trong backend/.env)
+                       hoặc backend/uploads/ trên máy (khi không đặt)
 ```
 
-- File MP3 được stream về trình duyệt qua `GET /tracks/:id/audio` có hỗ trợ **HTTP Range (206)**, nên tua tới bất kỳ đâu mà không phải tải cả file.
+- Trình duyệt phát MP3 qua `GET /tracks/:id/audio`. File trên R2: backend chuyển hướng (302) tới **link ký tạm** của bucket (hết hạn sau 12 giờ), trình duyệt tải thẳng từ R2. File trên máy: backend tự gửi file. Cả hai hỗ trợ **HTTP Range (206)**, nên tua tới bất kỳ đâu mà không phải tải cả file.
+- DB không lưu link: cột `file_name` là khóa (tên file) trong bucket / thư mục, link được ký mới mỗi lần cần, nên đổi domain hay bật public sau này không phải sửa dữ liệu.
 - Tài nguyên máy: MP3 khoảng 1 MB/phút; NestJS khoảng 50–100 MB RAM; MySQL chỉ lưu vài KB mỗi bài.
 
 ### API backend
@@ -32,8 +35,9 @@ Trình duyệt ──► frontend (Next.js 16, cổng 3001)
 | GET | `/tracks/:id` | Chi tiết một bài |
 | PATCH | `/tracks/:id` | Đổi tên / chuyển thư mục (`{ title?, folderId? }`, `folderId: null` = bỏ khỏi thư mục) |
 | PATCH | `/tracks/:id/progress` | Lưu `positionSec`, `playbackRate`, `durationSec` |
-| DELETE | `/tracks/:id` | Xóa bài, file MP3, bookmark và dạng sóng của bài |
-| GET | `/tracks/:id/audio` | Stream MP3 (Range 206) |
+| DELETE | `/tracks/:id` | Xóa bài, file MP3 (trên R2 hoặc trên máy), bookmark và dạng sóng của bài |
+| GET | `/tracks/:id/audio` | Phát MP3: 302 tới link ký tạm của R2 (`Cache-Control: private, max-age=3600`), hoặc gửi file trên máy (Range 206) |
+| GET | `/tracks/:id/audio/link` | `{ url }` để `fetch()` bytes của MP3 (vẽ dạng sóng): link ký của R2, hoặc `/tracks/:id/audio` khi file ở trên máy. Cần vì `fetch` qua redirect tới R2 gửi `Origin: null`, CORS của bucket không cho |
 | GET / POST | `/folders` | Danh sách thư mục (kèm số bài) / tạo thư mục `{ name, level? }` (trùng tên → 409) |
 | PATCH / DELETE | `/folders/:id` | Sửa tên, cấp độ / xóa thư mục (các bài được giữ lại, thành "Chưa xếp") |
 | GET / POST | `/tracks/:id/bookmarks` | Bookmark của bài (theo thời gian) / thêm `{ timeSec, note? }` |
@@ -62,7 +66,7 @@ Trình duyệt ──► frontend (Next.js 16, cổng 3001)
 | POST | `/tracks/:id/transcribe` | Whisper chép lời cho bài chưa có lời thoại: `{ force? }` → `{ words: [{ text, startSec, endSec }], model, elapsedSec, cached }` (từ giữ dấu câu, chữ hoa, ký hiệu `£`). Dùng chung kết quả nghe trong `track_words` và khóa một bài mỗi lúc với `/align`; frontend tự chia thành câu |
 
 ### Bảng MySQL
-- `tracks`: `id`, `title`, `original_name`, `file_name` (unique), `size_bytes`, `duration_sec`, `position_sec`, `playback_rate`, `folder_id` (→ `folders`, xóa thư mục thì đặt NULL), `created_at`, `last_played_at`.
+- `tracks`: `id`, `title`, `original_name`, `file_name` (unique; khóa của MP3 trên R2 / trong `uploads/`), `size_bytes`, `sha256` (SHA-256 của MP3 để chặn tải trùng; NULL với bài cũ cho tới lần đầu được tính), `duration_sec`, `position_sec`, `playback_rate`, `folder_id` (→ `folders`, xóa thư mục thì đặt NULL), `created_at`, `last_played_at`.
 - `folders`: `id`, `name` (unique), `level` (vd. A2, B1, IELTS 6.5), `created_at`.
 - `bookmarks`: `id`, `track_id` (→ `tracks`, xóa bài thì xóa theo), `time_sec`, `note`, `created_at`.
 - `waveforms`: `track_id` (khóa chính, → `tracks`), `points_per_sec`, `peaks` (base64, 1 byte/điểm).
@@ -116,6 +120,11 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
    ```
    `npm run dev` / `npm run build` tự chạy `scripts/copy-vendor-assets.mjs` trước: chép worker của pdf.js, lõi Tesseract và dữ liệu tiếng Anh `eng.traineddata` (~24 MB) vào `frontend/public/vendor/` (không commit) để nhập PDF/OCR chạy offline.
    Nếu backend không chạy ở cổng 3000: tạo `frontend/.env.local` với `NEXT_PUBLIC_API_URL=http://localhost:<cổng>`.
+   Lưu MP3 trên Cloudflare R2 (tùy chọn; không đặt thì MP3 nằm trong `backend/uploads/`):
+   - Trên Cloudflare: tạo bucket (vd. `ta-audio`, location hint APAC, Standard, **không** bật public); **Manage API Tokens → Create Account API token**, quyền **Object Read & Write**, chỉ cho bucket đó; vào bucket → **Settings → CORS Policy** cho phép `GET`, `HEAD` từ `http://localhost:3001` và địa chỉ Vercel, header `Range`, expose `Content-Length`, `Content-Range`, `Accept-Ranges`.
+   - Trong `backend/.env`: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (chỉ hiện một lần khi tạo token), `R2_BUCKET`. Chỉ điền một phần thì backend không khởi động và báo thiếu biến nào. Token value không cần.
+   - MP3 đã có trên máy: `.\scripts\update.ps1` tự chép lên R2 trước khi thay bản đang chạy (bỏ qua file đã có trên R2, file trên máy được giữ lại; xóa tay sau khi đã chắc chắn). Chạy riêng: `node dist-prod/tracks/copy-audio-to-r2.js` trong `backend/`.
+   - Dùng `@nestjs/storage` (`S3Disk` cho R2, `LocalDisk` cho thư mục): `src/storage/audio-disk.ts` chọn đĩa, `src/storage/audio-store.ts` lưu / xóa / băm / ký link / tải về file tạm cho Whisper.
    Tra từ tự động (tùy chọn): thêm `GEMINI_API_KEY=<key>` vào `backend/.env` (lấy key ở https://aistudio.google.com/apikey; `GEMINI_MODEL` mặc định `gemini-3.5-flash-lite`, khoảng 1 giây mỗi từ), rồi khởi động lại backend (bản thường trực: `.\scripts\update.ps1` hoặc khởi động lại tác vụ). Không có key thì vẫn tra được phiên âm, từ loại, ví dụ, đồng nghĩa từ từ điển miễn phí, chỉ thiếu nghĩa tiếng Việt. Gói miễn phí của Gemini dùng dữ liệu gửi lên để cải thiện sản phẩm Google và giới hạn số lần gọi mỗi phút.
    Tự khớp thời gian và chép lời bằng Whisper (tùy chọn): `cd backend; .\scripts\install-whisper.ps1` tải whisper.cpp bản CPU (`whisper-bin-x64.zip`, 8,7 MB, GitHub `ggml-org/whisper.cpp` bản `b5907` = v1.9.6) và model `ggml-base.en.bin` (148 MB, Hugging Face `ggerganov/whisper.cpp`) vào `backend/whisper/` (không commit), kiểm tra SHA-256 trước khi dùng; `-Model tiny.en` cho bản nhẹ hơn (77,7 MB, đặt thêm `WHISPER_MODEL=whisper/ggml-tiny.en.bin`). Biến `WHISPER_CLI`, `WHISPER_MODEL`, `WHISPER_THREADS` (mặc định 4) trong `backend/.env`, đường dẫn tính từ `backend/`. Lúc chạy tốn khoảng 400 MB RAM và 4 luồng CPU; bài 4:30 mất khoảng 40 giây.
 4. Backend chạy thường trực trên máy (tự chạy khi đăng nhập Windows; frontend đặt trên Vercel):
@@ -291,6 +300,12 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Whisper chạy với `--max-context 0` (mỗi đoạn 30 giây nghe riêng): khi lấy chữ vừa chép làm ngữ cảnh, bài 4:18 chỉ 12/64 đoạn kết thúc bằng dấu câu (câu dài tới 40 từ); bỏ ngữ cảnh: 27/41, câu dài nhất 22 từ. Bài 1 vẫn đúng 98,3% từ, mốc tự khớp như cũ, nhanh hơn (39 giây thay vì 54).
   - Đo trên bài 1 (có sách để so): 583/593 từ đúng y hệt; sai tên riêng (Dubashi → Dabashi), "our age" → "R-H", "Mm" → "Hmm", "OK" → "okay". Bài 4:18 không có sách: 54 câu sau 35 giây. Độ tin cậy từng từ của Whisper không chỉ ra từ sai nên không tô từ nghi sai: cần soát tên riêng và số.
 
+### Hạ tầng
+- [x] **Lưu MP3 trên Cloudflare R2** (khi đặt `R2_*` trong `backend/.env`; không đặt thì vẫn lưu trên máy như cũ)
+  - Upload: file chờ kiểm tra ở `uploads/.incoming/` (đúng MP3, chưa có bài trùng) rồi mới đẩy lên R2, xong thì xóa bản trên máy. Thêm DB lỗi thì xóa file vừa đẩy.
+  - Nghe: `/tracks/:id/audio` chuyển hướng tới link ký tạm 12 giờ; dạng sóng lấy link qua `/tracks/:id/audio/link`. Whisper tải MP3 về file tạm rồi xóa sau khi nghe.
+  - Chặn tải trùng dùng cột `sha256` thay vì đọc lại file; bài cũ được tính một lần khi cần (hoặc lúc chép lên R2) rồi lưu lại.
+
 ## 7. Trạng thái hiện tại
 - **Đã xong**: Giai đoạn 1–5 (phần Nghe và phần Từ vựng), đã chạy thử trên trình duyệt với MySQL thật (riêng ghi âm shadowing và tiếng đọc text-to-speech chưa nghe thử được trong trình duyệt của app). Backend: 59 unit test, 13 e2e test đều đạt (2 e2e cần MySQL được bỏ qua khi chạy test). Frontend: lint + build đạt.
 - **Giao diện "dịu mắt"** (nhánh `feature/cozy-ui`): xong 4 bước (token + thành phần dùng chung, trang nghe, trang chủ / thống kê / từ vựng / ôn tập, rà chế độ tối và màn hẹp). Lint + build đạt, đã xem trên trình duyệt ở chế độ sáng, tối và màn 375px; giảm chuyển động mới kiểm tra bằng cách đọc CSS (trình duyệt của app không giả lập được). Chưa commit.
@@ -300,6 +315,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - **Tự khớp thời gian bằng Whisper**: xong (cùng nhánh `feature/cozy-ui`). Backend: 126 unit test, 20 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `track_words` đã chạy trên MySQL thật (backend thường trực đã cập nhật); whisper.cpp + `base.en` đã cài vào `backend/whisper/`. Đã chạy thật bài 1 qua backend thường trực và trên trình duyệt (dev server cổng 3001 + backend thật): tự khớp, dùng lại kết quả, nút ▶, Hủy (dừng `whisper-cli`), dấu ⚠ và bỏ dấu khi chỉnh, hỏi trước khi thay mốc, màn 375px. Không bấm Lưu: lời thoại bài 1 trong MySQL vẫn chưa có mốc. Frontend: lint + build đạt. Chưa commit.
 - **Whisper chép lời**: xong (cùng nhánh `feature/cozy-ui`). Backend: 131 unit test, 21 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt, backend thường trực đã cập nhật. Đã chạy thật trên trình duyệt (dev server cổng 3001 + backend thật) với bài "Homework Listening 1 - 3" (chép 54 câu có mốc, nhãn tự điền, hỏi trước khi thay, tự khớp lại dùng kết quả cũ, nút ▶) và "Homework Listening 1 - 1" (Hủy dừng `whisper-cli`, màn 375px). Không bấm Lưu: hai bài vẫn chưa có lời thoại trong MySQL (kết quả nghe của bài 11 đã lưu trong `track_words`, bấm lại có ngay). Frontend: lint + build đạt. Chưa commit.
 - **Không tải trùng bài nghe**: xong (cùng nhánh `feature/cozy-ui`). Backend 134 unit test, 22 e2e test đạt, lint + build đạt, backend thường trực đã cập nhật; frontend lint + build đạt. Đã thử trên trình duyệt: tải lại "Homework Listening 1 - 3" ở "Tất cả" thì báo bài đã có trong "Homework day 1", không thêm bài, không thêm file. Hai cặp bài trùng tạo trước khi sửa (12/14, 13/15) chưa dọn.
+- **Lưu MP3 trên Cloudflare R2**: xong (nhánh `feature/r2-storage`). Backend: 150 unit test, 24 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `track_sha256` đã chạy trên MySQL thật. Đã chép 6 MP3 cũ lên bucket (chạy lại: 0 chép, 6 đã có), file trên máy giữ nguyên. Đã thử thật với bucket (backend dev cổng 3002 + frontend dev cổng 3001, không đụng bản thường trực): upload một MP3 mới (lên R2, không còn file trên máy), phát, tua tới 1:00, dạng sóng tự tạo từ file trên R2 (CORS đúng), phát bài cũ đã chép, xóa bài thì file trên R2 mất. Frontend: lint + build đạt. Bản thường trực đã cập nhật bằng `update.ps1` (cổng 3000 chuyển hướng tới R2; CORS của bucket cho cả địa chỉ Vercel). Frontend trên Vercel còn bản cũ: phát nhạc vẫn được, nhưng bài mới tải lên không vẽ được dạng sóng cho tới khi frontend mới được deploy. Chưa commit.
 - **Đang chờ**: chưa commit code Giai đoạn 1–5 và phần giao diện (chờ người dùng yêu cầu).
 - **Tiếp theo**: người dùng thử "Whisper chép lời" với các bài không có PDF và "Tự khớp bằng Whisper" với bài có PDF (soát chữ, nghe lại vài câu bằng ▶, bấm Lưu) rồi Nghe chép. Các kỹ năng Nói/Đọc/Viết/Ngữ pháp chỉ làm khi người dùng yêu cầu.
 
@@ -322,3 +338,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-14: Tự khớp thời gian bằng Whisper. Backend: module `alignment` (`GET /alignment`, `POST /tracks/:id/align`; `align.ts` chuẩn hóa chữ, so dãy từ kiểu Needleman–Wunsch, tính mốc và độ tin cậy từng câu; `whisper-json.ts` đọc JSON `--output-json-full`; `whisper.runner.ts` gọi `whisper-cli` bằng `execFile` có hủy và giới hạn thời gian), bảng `track_words` (migration `track_words`), `scripts/install-whisper.ps1`, biến `WHISPER_*`. Frontend: `hooks/useAutoAlign.ts`, `AutoAlignBar`, dấu ⚠ trong `SyncPanel`, `lib/align.ts`. Thử nhanh trước khi code: bản dựng sẵn đọc thẳng MP3 (miniaudio, không cần ffmpeg); `--dtw` chỉ có tác dụng khi thêm `--no-flash-attn` (không thì `t_dtw` = -1); so với chỗ bắt đầu nói trên dạng sóng, mốc DTW lùi 0,2 giây sát nhất (trung vị 0,06 giây) nên dùng DTW thay `offsets` (trung vị 0,18 giây). `update.ps1` thêm thử lại khi đổi tên `dist-prod.next`: một lần Windows khóa thư mục làm bước này lỗi, backend thường trực không có bản build cho tới khi đổi tên tay.
 - 2026-12-14: Whisper chép lời cho bài không có PDF. Backend: `POST /tracks/:id/transcribe`, phần nghe/lưu/khóa của `AlignmentService` tách thành `heardWords()` dùng chung với tự khớp. `whisper-json.ts`: ký hiệu đứng trước từ (" £" + "950") ghép vào từ sau thay vì bị bỏ (trước đó ra "It's950"); đoạn kết thúc không có dấu câu, sau ≥ 0,3 giây lặng là đoạn bắt đầu bằng chữ hoa thì thêm dấu chấm. `whisper-cli` thêm `--max-context 0`. Frontend: `wordsToTranscript`, hook chung `useWhisperJob` (thay `useAutoAlign`), `WhisperProgress`, nút "Whisper chép lời"; ước lượng thời gian hạ từ 0,2 xuống 0,16 giây mỗi giây âm thanh.
 - 2026-12-14: Không tải trùng bài nghe. Trước đó mỗi lần tải là một bài mới, nên tải cùng MP3 ở thư mục Homework rồi ở "Tất cả" ra hai bài (thư viện có 12/14 và 13/15 giống hệt nhau). `TracksService.create` so file mới với các bài cùng dung lượng (`findBySize`, rồi SHA-256 trong `file-hash.ts`), không cần thêm cột hay migration; trùng thì xóa file vừa nhận, trả bài đã có (200, `duplicate`, `moved`). Frontend `UploadZone` giữ dòng thông báo cho file đó.
+- 2026-12-14: Lưu MP3 trên Cloudflare R2. Dùng `@nestjs/storage` (package chính chủ của Nest, có sẵn `S3Disk` cho R2 và `LocalDisk`, không cần AWS SDK) thay cho `aws4fetch` như dự tính ban đầu. Backend: module `src/storage/` (`AudioStoreModule`, `AudioStore`, `createAudioDisk`), biến `R2_*` (kiểm tra đủ cả bốn), cột `tracks.sha256` (migration `track_sha256`), `GET /tracks/:id/audio` chuyển hướng tới link ký khi dùng R2, thêm `GET /tracks/:id/audio/link`, Whisper chạy trên file tạm (`TracksService.withAudioFile`), lệnh `tracks/copy-audio-to-r2` (được `update.ps1` gọi trước khi thay bản chạy). Frontend: `audioFetchUrl` trong `lib/api.ts`, `useWaveform` lấy MP3 qua link (fetch qua redirect của API tới R2 sẽ gửi `Origin: null` và bị CORS chặn). `<audio>` vẫn dùng `/tracks/:id/audio` nên `src` không đổi khi tải lại thông tin bài (không bị phát lại từ đầu). `LocalDisk` từ chối ghi khi thư mục gốc là đường dẫn ngắn 8.3 của Windows (`C:\Users\ADMINI~1\...`, `os.tmpdir()` trả về dạng này): `createAudioDisk` dùng `realpathSync.native`.

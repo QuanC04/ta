@@ -68,7 +68,7 @@ export function AudioPlayer({
   const { audioRef, state, actions } = useAudioPlayer({ initialPosition, initialRate, onDuration });
   const { playing, currentTime, duration, rate, volume, muted, loop, error } = state;
   const marks = useBookmarks(trackId);
-  const waveform = useWaveform(trackId, src);
+  const waveform = useWaveform(trackId);
   const [zoom, setZoom] = useState<WaveformZoom>(DEFAULT_WAVEFORM_ZOOM);
   const [focusBookmarkId, setFocusBookmarkId] = useState<number | null>(null);
   const [flash, setFlash] = useState<{ text: string; id: number } | null>(null);

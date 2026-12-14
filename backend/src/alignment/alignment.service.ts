@@ -79,7 +79,7 @@ export class AlignmentService {
 
   /** The words stored for this track and model, or heard by Whisper now (then stored). */
   private async heardWords(trackId: number, force: boolean, signal: AbortSignal): Promise<Heard> {
-    const audioPath = await this.tracks.audioPath(trackId); // 404 for a missing track or file
+    await this.tracks.findOne(trackId); // 404 for a missing track
     const stored = force ? undefined : await this.trackWords.find(trackId);
     if (stored && stored.model === this.whisper.model) return { words: stored.words, elapsedSec: 0, cached: true };
 
@@ -91,14 +91,8 @@ export class AlignmentService {
     const started = Date.now();
     let words: TimedWord[];
     try {
-      words = await this.whisper.transcribe(audioPath, signal);
-    } catch (error) {
-      if (signal.aborted) throw error; // the browser gave up: nobody reads the answer
-      this.logger.error(`Whisper failed on track ${trackId}`, error instanceof Error ? error.stack : String(error));
-      const timedOut = (error as { killed?: boolean } | null)?.killed === true;
-      throw new InternalServerErrorException(
-        timedOut ? 'Whisper took too long on this track' : 'Whisper could not process this track',
-      );
+      // From R2 the MP3 is downloaded to a temporary file first; a missing file is a 404.
+      words = await this.tracks.withAudioFile(trackId, (path) => this.listen(trackId, path, signal), signal);
     } finally {
       this.running = false;
     }
@@ -113,5 +107,18 @@ export class AlignmentService {
       throw error;
     }
     return { words, elapsedSec, cached: false };
+  }
+
+  private async listen(trackId: number, audioPath: string, signal: AbortSignal): Promise<TimedWord[]> {
+    try {
+      return await this.whisper.transcribe(audioPath, signal);
+    } catch (error) {
+      if (signal.aborted) throw error; // the browser gave up: nobody reads the answer
+      this.logger.error(`Whisper failed on track ${trackId}`, error instanceof Error ? error.stack : String(error));
+      const timedOut = (error as { killed?: boolean } | null)?.killed === true;
+      throw new InternalServerErrorException(
+        timedOut ? 'Whisper took too long on this track' : 'Whisper could not process this track',
+      );
+    }
   }
 }
