@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TranscriptLine } from "@/lib/api";
-import { compareDictation, type DictationResult, expectedWords, isPerfect } from "@/lib/dictation";
+import { compareDictation, type DictationResult, expectedWords, firstMistake, isPerfect } from "@/lib/dictation";
 import { DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS, SEEK_SMALL_SEC } from "@/lib/shortcuts";
 import { Button } from "../ui/Button";
 import { fieldClass } from "../ui/field-styles";
@@ -27,7 +27,8 @@ function clearTimer(timer: { current: number | null }) {
 /**
  * Dictation, like dailydictation.com: hear one line, type it; the line is shown as
  * "*** ****" and every word typed right appears at once. Tab opens the next hidden word,
- * Enter checks word by word (then moves on), Shift+Enter replays; Ctrl still rewinds.
+ * Enter checks up to the first mistake and opens that word (then moves on), Shift+Enter
+ * replays; Ctrl still rewinds.
  * A line typed without a mistake moves on to the next by itself.
  */
 export function DictationPanel({ lines, startIndex, playRange }: DictationPanelProps) {
@@ -90,11 +91,16 @@ export function DictationPanel({ lines, startIndex, playRange }: DictationPanelP
     if (autoNext && !isLast) nextTimer.current = window.setTimeout(() => go(index + 1), DICTATION_AUTO_NEXT_MS);
   };
 
+  /** Checks up to the first mistake and opens the right word there, as a hint. */
   const check = () => {
     if (!line || !typed.trim()) return;
     const r = compareDictation(line.text, typed);
     setResult(r);
     setScores((s) => new Map(s).set(index, r.score));
+    const mistake = r.words[firstMistake(r)];
+    if (mistake && mistake.kind !== "extra" && !hinted.has(mistake.index)) {
+      setHinted((h) => new Set(h).add(mistake.index));
+    }
   };
 
   /** Opens the first word that is neither typed right nor hinted yet. */

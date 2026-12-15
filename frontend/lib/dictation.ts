@@ -81,6 +81,14 @@ export function maskWord(word: string): string {
   return word.replace(/[A-Za-z0-9\u00C0-\u024F]/g, "*");
 }
 
+/**
+ * Where the check stops: the place in `result.words` of the first entry that is not right
+ * (a wrong, missing or extra word), or -1 when there is none.
+ */
+export function firstMistake(result: DictationResult): number {
+  return result.words.findIndex((w) => w.kind !== "ok");
+}
+
 /** Every word typed right, nothing extra. */
 export function isPerfect(result: DictationResult): boolean {
   return result.total > 0 && result.correct === result.total && result.words.every((w) => w.kind === "ok");
