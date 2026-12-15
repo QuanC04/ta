@@ -7,6 +7,7 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { inlineFieldClass } from "../ui/field-styles";
 import { Kbd } from "../ui/Kbd";
+import { touchTarget } from "../ui/touch-styles";
 
 interface BookmarksPanelProps {
   bookmarks: Bookmark[];
@@ -102,7 +103,7 @@ function BookmarkRow({
         type="button"
         onClick={() => onSeek(bookmark.timeSec)}
         title="Nghe từ đây"
-        className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-sm font-semibold tabular-nums ${active ? "bg-mark text-surface" : "bg-sunken text-ink hover:bg-mark-soft"}`}
+        className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-sm font-semibold tabular-nums ${touchTarget} ${active ? "bg-mark text-surface" : "bg-sunken text-ink hover:bg-mark-soft"}`}
       >
         {formatPreciseTime(bookmark.timeSec)}
       </button>
@@ -124,7 +125,7 @@ function BookmarkRow({
         onClick={() => onRemove(bookmark.id)}
         aria-label="Xóa bookmark"
         title="Xóa bookmark"
-        className="shrink-0 rounded-full px-2 text-ink-muted hover:bg-danger-soft hover:text-danger-ink"
+        className={`shrink-0 rounded-full px-2 text-ink-muted hover:bg-danger-soft hover:text-danger-ink ${touchTarget}`}
       >
         ×
       </button>

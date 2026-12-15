@@ -5,6 +5,7 @@ import { formatPreciseTime } from "@/lib/format";
 import { splitLineForDictation } from "@/lib/transcript";
 import { Button } from "../ui/Button";
 import { linkClass } from "../ui/link-styles";
+import { touchShown, touchTarget } from "../ui/touch-styles";
 
 interface LinesEditorProps {
   lines: TranscriptLine[];
@@ -82,7 +83,7 @@ export function LinesEditor({ lines, onChange, onTranscribe }: LinesEditorProps)
           <span className="w-16 shrink-0 pt-1.5 text-right font-mono text-xs text-ink-faint">
             {line.startSec !== null ? formatPreciseTime(line.startSec) : "—"}
           </span>
-          <span className="flex shrink-0 gap-0.5 pt-0.5 text-xs opacity-40 group-focus-within:opacity-100 group-hover:opacity-100">
+          <span className={`flex shrink-0 gap-0.5 pt-0.5 text-xs opacity-40 group-focus-within:opacity-100 group-hover:opacity-100 ${touchShown}`}>
             {i > 0 && <RowButton title="Gộp vào dòng trên" onClick={() => mergeUp(i)}>↑ gộp</RowButton>}
             <RowButton title="Tách thành câu ngắn để nghe chép" onClick={() => splitIntoSentences(i)}>tách câu</RowButton>
             <RowButton title="Thêm dòng trống bên dưới" onClick={() => insertAfter(i)}>+</RowButton>
@@ -100,7 +101,7 @@ function RowButton({ children, title, onClick, danger }: { children: React.React
       type="button"
       title={title}
       onClick={onClick}
-      className={`rounded px-1.5 py-0.5 hover:bg-sunken ${danger ? "hover:text-danger-strong" : ""}`}
+      className={`rounded px-1.5 py-0.5 hover:bg-sunken ${touchTarget} ${danger ? "hover:text-danger-strong" : ""}`}
     >
       {children}
     </button>

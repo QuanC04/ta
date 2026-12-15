@@ -9,6 +9,7 @@ import { type AlignResult, alignTranscript, type TranscriptLine } from "@/lib/ap
 import { formatDuration, formatPreciseTime, formatRate } from "@/lib/format";
 import { RATE_STEP, SEEK_SMALL_SEC, SYNC_NUDGE_SEC, SYNC_REACTION_SEC, SYNC_SHORTCUTS } from "@/lib/shortcuts";
 import { lineAt, withLineEnds } from "@/lib/transcript";
+import { touchTarget } from "../ui/touch-styles";
 import { AutoAlignBar } from "./AutoAlignBar";
 
 interface SyncPanelProps {
@@ -223,7 +224,8 @@ export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPan
             key={i}
             data-line={i}
             onClick={() => setCursor(i)}
-            className={`flex cursor-pointer items-start gap-3 border-l-4 px-3 py-2 text-sm ${
+            // On a phone the buttons take the first row and the sentence the full width below.
+            className={`flex cursor-pointer items-start gap-3 border-l-4 px-3 py-2 text-sm max-sm:flex-wrap ${
               i === cursor
                 ? "border-success bg-success-soft"
                 : i === playingLine
@@ -231,14 +233,14 @@ export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPan
                   : "border-transparent"
             }`}
           >
-            <span className="flex w-36 shrink-0 items-center gap-1 font-mono text-xs">
-              <button type="button" title={`Sớm ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, -SYNC_NUDGE_SEC))} className="rounded px-1 hover:bg-sunken">
+            <span className="flex w-36 shrink-0 items-center gap-1 font-mono text-xs pointer-coarse:w-auto">
+              <button type="button" title={`Sớm ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, -SYNC_NUDGE_SEC))} className={`rounded px-1 hover:bg-sunken ${touchTarget}`}>
                 −
               </button>
               <span className={`w-16 text-center ${line.startSec === null ? "text-ink-faint" : ""}`}>
                 {line.startSec !== null ? formatPreciseTime(line.startSec) : "—"}
               </span>
-              <button type="button" title={`Muộn ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, SYNC_NUDGE_SEC))} className="rounded px-1 hover:bg-sunken">
+              <button type="button" title={`Muộn ${SYNC_NUDGE_SEC}s`} onClick={(e) => (e.stopPropagation(), nudge(i, SYNC_NUDGE_SEC))} className={`rounded px-1 hover:bg-sunken ${touchTarget}`}>
                 +
               </button>
               <button
@@ -246,12 +248,12 @@ export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPan
                 title="Nghe câu này"
                 disabled={timed[i].startSec === null || timed[i].endSec === null}
                 onClick={(e) => (e.stopPropagation(), playLine(i))}
-                className="rounded px-1 hover:bg-sunken disabled:opacity-30"
+                className={`rounded px-1 hover:bg-sunken disabled:opacity-30 ${touchTarget}`}
               >
                 ▶
               </button>
             </span>
-            <span className="flex-1">
+            <span className="flex-1 max-sm:order-last max-sm:basis-full">
               {doubtful.has(i) && (
                 <span className="mr-1 text-honey-ink" title="Whisper không chắc câu này: nghe lại bằng ▶ rồi chỉnh −/+">
                   ⚠
@@ -261,7 +263,7 @@ export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPan
               {line.text}
             </span>
             {line.startSec !== null && (
-              <button type="button" title="Bỏ mốc" onClick={(e) => (e.stopPropagation(), setStart(i, null))} className="text-xs text-ink-faint hover:text-danger-strong">
+              <button type="button" title="Bỏ mốc" onClick={(e) => (e.stopPropagation(), setStart(i, null))} className={`text-xs text-ink-faint hover:text-danger-strong max-sm:ml-auto ${touchTarget}`}>
                 ×
               </button>
             )}

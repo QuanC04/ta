@@ -1,9 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, Geist_Mono, Nunito } from "next/font/google";
 import { Suspense } from "react";
 import { AppNav } from "@/components/nav/AppNav";
 import { NavTabs } from "@/components/nav/NavTabs";
 import { ToastProvider } from "@/components/toast/ToastProvider";
+import { APP_COLORS, APP_DESCRIPTION, APP_NAME, APP_SHORT_NAME } from "@/lib/pwa";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -23,8 +24,23 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TA – Luyện nghe tiếng Anh",
-  description: "Nghe MP3, tua bằng phím tắt, lặp đoạn A-B để luyện nghe tiếng Anh.",
+  title: APP_NAME,
+  description: APP_DESCRIPTION,
+  applicationName: APP_SHORT_NAME,
+  // Added to an iPhone's home screen, it opens full screen under this name.
+  appleWebApp: { title: APP_SHORT_NAME, statusBarStyle: "default" },
+  // Numbers in transcripts ("It's 0772…") must not turn into phone links on iOS.
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  // The browser bar (and the installed app's title bar) takes the page background.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: APP_COLORS.canvas },
+    { media: "(prefers-color-scheme: dark)", color: APP_COLORS.canvasDark },
+  ],
+  // The on-screen keyboard shrinks the page instead of covering the box being typed in.
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

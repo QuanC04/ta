@@ -9,6 +9,7 @@ import { formatPreciseTime } from "@/lib/format";
 import { cardStatus } from "@/lib/vocab";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { touchShown, touchTarget } from "../ui/touch-styles";
 import { CardForm } from "./CardForm";
 import { SpeakButton } from "./SpeakButton";
 
@@ -76,7 +77,7 @@ export function CardItem({ card, today, clipPlaying, onToggleClip, onChanged, on
             <button
               type="button"
               onClick={() => onToggleClip(card)}
-              className="rounded-full border border-line bg-surface px-2 py-0.5 font-semibold hover:bg-sunken"
+              className={`rounded-full border border-line bg-surface px-2 py-0.5 font-semibold hover:bg-sunken ${touchTarget}`}
             >
               {clipPlaying ? "■ Dừng" : "▶ Câu gốc"}
             </button>
@@ -86,7 +87,7 @@ export function CardItem({ card, today, clipPlaying, onToggleClip, onChanged, on
           </p>
         )}
       </div>
-      <div className="flex shrink-0 items-start gap-1 opacity-70 group-focus-within:opacity-100 group-hover:opacity-100">
+      <div className={`flex shrink-0 items-start gap-1 opacity-70 group-focus-within:opacity-100 group-hover:opacity-100 ${touchShown}`}>
         <Button variant="ghost" size="xs" onClick={() => setEditing(true)}>
           Sửa
         </Button>

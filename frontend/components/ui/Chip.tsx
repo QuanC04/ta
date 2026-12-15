@@ -31,7 +31,8 @@ export function Chip({ active = false, tone = "accent", disabled = false, mono =
       title={title}
       aria-pressed={active}
       className={cx(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-sm select-none",
+        // Taller on touch screens (about 38px) so a finger hits the right chip.
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-sm select-none pointer-coarse:py-2",
         "disabled:cursor-not-allowed disabled:opacity-40",
         mono && "font-mono tabular-nums",
         active ? ACTIVE[tone] : "border-line bg-surface text-ink hover:bg-sunken active:pressed",

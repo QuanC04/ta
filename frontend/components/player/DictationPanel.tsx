@@ -41,6 +41,7 @@ export function DictationPanel({ lines, startIndex, playRange }: DictationPanelP
   const [scores, setScores] = useState<Map<number, number>>(new Map());
   const box = useRef<HTMLTextAreaElement>(null);
   const nextTimer = useRef<number | null>(null);
+  const resultBox = useRef<HTMLDivElement>(null);
   const line = lines[index];
   const playable = line?.startSec != null && line.endSec != null;
   const isLast = index >= lines.length - 1;
@@ -69,6 +70,11 @@ export function DictationPanel({ lines, startIndex, playRange }: DictationPanelP
 
   // No pending move to the next line once the panel is gone.
   useEffect(() => () => clearTimer(nextTimer), []);
+
+  // After a check, scroll the result into view: on a phone the keyboard can hide it.
+  useEffect(() => {
+    if (result) resultBox.current?.scrollIntoView({ block: "nearest" });
+  }, [result]);
 
   const go = (next: number) => {
     if (next < 0 || next >= lines.length) return;
@@ -158,6 +164,11 @@ export function DictationPanel({ lines, startIndex, playRange }: DictationPanelP
         }}
         placeholder={`Gõ lại câu vừa nghe… (Enter: kiểm tra · Shift+Enter: nghe lại · Tab: gợi ý 1 từ · Ctrl: lùi ${SEEK_SMALL_SEC}s)`}
         aria-label="Gõ lại câu vừa nghe"
+        // A phone keyboard must not fix spelling or suggest words: that would type the answer.
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="done"
         className={`${fieldClass} p-3 text-base leading-relaxed`}
       />
 
@@ -202,7 +213,11 @@ export function DictationPanel({ lines, startIndex, playRange }: DictationPanelP
         </Notice>
       )}
 
-      {result && !solved && <CheckResult result={result} hints={hinted.size} />}
+      {result && !solved && (
+        <div ref={resultBox}>
+          <CheckResult result={result} hints={hinted.size} />
+        </div>
+      )}
 
       <details className="text-xs text-ink-muted">
         <summary className="cursor-pointer font-semibold hover:text-ink">Phím tắt khi gõ</summary>

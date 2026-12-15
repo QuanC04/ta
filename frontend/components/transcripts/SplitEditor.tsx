@@ -4,6 +4,7 @@ import { usePreviewAudio } from "@/hooks/usePreviewAudio";
 import type { DocumentPage, DocumentSegment, Track } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { estimatedSeconds, headingOf, lengthMismatch, segmentLines, wordCount } from "@/lib/transcript";
+import { touchShown, touchTarget } from "../ui/touch-styles";
 
 export interface FlatLine {
   text: string;
@@ -97,7 +98,7 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
                     type="button"
                     title="Gộp đoạn này vào đoạn phía trên"
                     onClick={() => mergeIntoPrevious(index)}
-                    className="rounded px-1.5 text-ink-faint hover:bg-sunken hover:text-ink"
+                    className={`rounded px-1.5 text-ink-faint hover:bg-sunken hover:text-ink ${touchTarget}`}
                   >
                     ×
                   </button>
@@ -179,7 +180,7 @@ export function SplitEditor({ lines, segments, tracks, withTranscript, onChange,
                         <button
                           type="button"
                           onClick={() => splitAt(lineIndex)}
-                          className="invisible shrink-0 rounded border border-accent px-1.5 text-xs text-accent-strong group-hover:visible"
+                          className={`invisible shrink-0 rounded border border-accent px-1.5 text-xs text-accent-strong group-hover:visible ${touchShown} ${touchTarget}`}
                         >
                           Bài mới bắt đầu từ đây
                         </button>

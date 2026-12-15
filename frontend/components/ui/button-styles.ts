@@ -15,9 +15,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
   success: "lift bg-success text-on-success shadow-soft",
 };
 
+/** Small sizes grow on touch screens, where a finger needs about 40px. */
 const SIZES: Record<ButtonSize, string> = {
-  xs: "min-h-7 px-2 text-xs",
-  sm: "min-h-8 px-3 text-sm",
+  xs: "min-h-7 px-2 text-xs pointer-coarse:min-h-9",
+  sm: "min-h-8 px-3 text-sm pointer-coarse:min-h-10",
   md: "min-h-10 px-4 text-sm",
   lg: "min-h-12 px-6 text-base",
 };
