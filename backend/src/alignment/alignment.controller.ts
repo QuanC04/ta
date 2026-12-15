@@ -8,6 +8,7 @@ import {
   transcribeSchema,
 } from './alignment.schemas.js';
 import { AlignmentService } from './alignment.service.js';
+import { WordTimesService } from './word-times.service.js';
 
 /** Aborts when the browser goes away before the answer (Hủy, page closed): whisper-cli stops too. */
 function abortOnClose(res: ServerResponse): AbortSignal {
@@ -20,12 +21,21 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 
 @Controller()
 export class AlignmentController {
-  constructor(private readonly alignment: AlignmentService) {}
+  constructor(
+    private readonly alignment: AlignmentService,
+    private readonly words: WordTimesService,
+  ) {}
 
   /** Whether Whisper is installed, so the page can explain how before anyone waits. */
   @Get('alignment')
   status() {
     return this.alignment.status();
+  }
+
+  /** When each word of the saved transcript is said, from the words stored for the track (no Whisper). */
+  @Get('tracks/:trackId/word-times')
+  wordTimes(@Param('trackId', { schema: trackIdSchema }) trackId: number) {
+    return this.words.wordTimes(trackId);
   }
 
   /** Start times for the given lines of a track's transcript (takes a minute when Whisper must listen). */

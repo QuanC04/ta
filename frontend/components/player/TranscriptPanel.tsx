@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { LoopState } from "@/hooks/useAudioPlayer";
 import type { TranscriptState } from "@/hooks/useTranscript";
-import type { TranscriptLine } from "@/lib/api";
+import type { TranscriptLine, WordTimes } from "@/lib/api";
+import { cx } from "@/lib/cx";
 import { lineAt } from "@/lib/transcript";
+import { lineWordStarts } from "@/lib/word-times";
 import { Card } from "../ui/Card";
 import { linkClass } from "../ui/link-styles";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { DictationPanel } from "./DictationPanel";
+import { LineWords } from "./LineWords";
 import { type ShadowSegment, ShadowingPanel } from "./ShadowingPanel";
 
 type Mode = "read" | "dictation" | "shadow";
@@ -25,6 +28,8 @@ interface TranscriptPanelProps {
   transcript: TranscriptState;
   /** transcript lines with their ends filled in */
   lines: TranscriptLine[];
+  /** When each word is said: the playing line then lights up word by word. */
+  wordTimes: WordTimes | null;
   currentTime: number;
   autoPause: boolean;
   onToggleAutoPause: () => void;
@@ -32,14 +37,18 @@ interface TranscriptPanelProps {
   playRange: (start: number, end: number) => void;
   audioRef: RefObject<HTMLAudioElement | null>;
   loop: LoopState;
+  className?: string;
 }
 
 export function TranscriptPanel(props: TranscriptPanelProps) {
-  const { trackId, transcript, lines, currentTime, autoPause, onToggleAutoPause, seekTo, playRange, audioRef, loop } = props;
+  const { trackId, transcript, lines, wordTimes, currentTime, autoPause, onToggleAutoPause, seekTo, playRange, audioRef, loop } =
+    props;
   const [mode, setMode] = useState<Mode>("read");
   const [shadowIndex, setShadowIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const current = lineAt(lines, currentTime);
+  const wordStarts = useMemo(() => lineWordStarts(lines, wordTimes), [lines, wordTimes]);
+  const currentWords = current >= 0 ? wordStarts[current] : null;
   const synced = lines.filter((l) => l.startSec !== null).length;
   const hasLines = transcript.status === "ready";
 
@@ -68,8 +77,8 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
   const usingLines = shadowSegment?.text !== undefined;
 
   return (
-    <Card className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <Card className={cx("flex flex-col gap-3", props.className)}>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <SegmentedControl label="Chế độ học với lời thoại" value={mode} options={MODES} onChange={setMode} />
         {hasLines && mode === "read" && (
           <label
@@ -99,7 +108,8 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
       )}
 
       {hasLines && mode === "read" && (
-        <ol ref={listRef} className="relative flex max-h-96 flex-col gap-1 overflow-y-auto p-1 pr-2">
+        // Beside the player (wide screens) the list fills the card's height instead.
+        <ol ref={listRef} className="relative flex max-h-96 min-h-0 flex-col gap-1 overflow-y-auto p-1 pr-2 lg:max-h-none">
           {lines.map((line, i) => {
             const timedLine = line.startSec !== null;
             return (
@@ -114,7 +124,11 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
                 >
                   {/* A turn split into sentences names its speaker once. */}
                   {line.speaker && line.speaker !== lines[i - 1]?.speaker && <b className="mr-1.5">{line.speaker}:</b>}
-                  {line.text}
+                  {i === current && currentWords ? (
+                    <LineWords text={line.text} starts={currentWords} time={currentTime} />
+                  ) : (
+                    line.text
+                  )}
                 </button>
               </li>
             );
@@ -123,17 +137,21 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
       )}
 
       {hasLines && mode === "dictation" && (
-        <DictationPanel key={trackId} lines={lines} startIndex={Math.max(0, current)} playRange={playRange} />
+        <div className="min-h-0 overflow-y-auto">
+          <DictationPanel key={trackId} lines={lines} startIndex={Math.max(0, current)} playRange={playRange} />
+        </div>
       )}
 
       {mode === "shadow" && (
-        <ShadowingPanel
-          segment={shadowSegment}
-          audioRef={audioRef}
-          playRange={playRange}
-          onPrev={usingLines && shadowFrom > 0 ? () => setShadowIndex(shadowFrom - 1) : undefined}
-          onNext={usingLines && shadowFrom < lines.length - 1 ? () => setShadowIndex(shadowFrom + 1) : undefined}
-        />
+        <div className="min-h-0 overflow-y-auto">
+          <ShadowingPanel
+            segment={shadowSegment}
+            audioRef={audioRef}
+            playRange={playRange}
+            onPrev={usingLines && shadowFrom > 0 ? () => setShadowIndex(shadowFrom - 1) : undefined}
+            onNext={usingLines && shadowFrom < lines.length - 1 ? () => setShadowIndex(shadowFrom + 1) : undefined}
+          />
+        </div>
       )}
     </Card>
   );

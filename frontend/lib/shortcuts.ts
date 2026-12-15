@@ -5,11 +5,18 @@ export const RATE_STEP = 0.1;
 export const RATE_MIN = 0.5;
 export const RATE_MAX = 2;
 export const REPEAT_OPTIONS = [1, 3, 5, Infinity] as const;
+/** Speeds with a button of their own in the player's "Tốc độ" panel. */
+export const RATE_PRESETS = [0.5, 0.75, 0.9, 1, 1.25, 1.5] as const;
+/** How long the player shows what a key did ("⟲ 2s", "1x", "🔖 0:12.3"). */
+export const PLAYER_FLASH_MS = 700;
 
 /** Waveform view: whole track, or a window of N seconds that follows playback. */
 export type WaveformZoom = "full" | number;
 export const WAVEFORM_ZOOMS: WaveformZoom[] = ["full", 30, 10];
 export const DEFAULT_WAVEFORM_ZOOM: WaveformZoom = 30;
+
+/** "Toàn bài", "30s": the zoom chips and the flash of the Z key. */
+export const waveformZoomLabel = (zoom: WaveformZoom) => (zoom === "full" ? "Toàn bài" : `${zoom}s`);
 
 /** Syncing a transcript: Enter is pressed a little after a line starts, so the mark is moved back. */
 export const SYNC_REACTION_SEC = 0.25;

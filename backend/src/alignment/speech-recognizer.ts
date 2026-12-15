@@ -8,6 +8,9 @@ export abstract class SpeechRecognizer {
   /** Stored with the words, so another model or service hears the track again. */
   abstract readonly model: string;
 
+  /** Usual seconds of work per second of audio, so the page can say how long to wait. */
+  abstract readonly secondsPerAudioSecond: number;
+
   /** False when it cannot run: whisper.cpp not installed. */
   abstract installed(): Promise<boolean>;
 

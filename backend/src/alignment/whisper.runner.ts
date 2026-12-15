@@ -31,9 +31,14 @@ export const execFileProvider = { provide: EXEC_FILE, useValue: promisify(execFi
 /** A 30-minute track takes a few minutes on a laptop CPU; past this something is wrong. */
 export const WHISPER_TIMEOUT_MS = 20 * 60_000;
 
+/** base.en with 4 threads on a laptop CPU: a 4:30 track took 39 s, a 4:18 track 35-42 s. */
+export const WHISPER_SECONDS_PER_AUDIO_SECOND = 0.16;
+
 /** Runs whisper.cpp on this machine and returns the words it heard, with their times. */
 @Injectable()
 export class WhisperRunner extends SpeechRecognizer {
+  readonly secondsPerAudioSecond = WHISPER_SECONDS_PER_AUDIO_SECOND;
+
   constructor(
     @Inject(WHISPER_OPTIONS) private readonly options: WhisperOptions,
     @Inject(EXEC_FILE) private readonly exec: ExecFileFn,

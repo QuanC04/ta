@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { dtwPreset, wordsFromWhisperJson } from './whisper-json.js';
 
 /** Trimmed from a real `whisper-cli -ojf -nfa -dtw base.en` run (offsets in ms, t_dtw in 1/100 s). */
@@ -101,7 +103,8 @@ describe('wordsFromWhisperJson', () => {
 describe('dtwPreset', () => {
   it('reads the preset from the model file name', () => {
     expect(dtwPreset('whisper/ggml-base.en.bin')).toBe('base.en');
-    expect(dtwPreset('D:\\TA\\backend\\whisper\\ggml-tiny.en.bin')).toBe('tiny.en');
+    // An absolute path on the machine running the tests (Windows here, Linux on CI).
+    expect(dtwPreset(join(tmpdir(), 'whisper', 'ggml-tiny.en.bin'))).toBe('tiny.en');
     expect(dtwPreset('whisper/ggml-base.en-q5_1.bin')).toBe('base.en');
     expect(dtwPreset('whisper/ggml-large-v3-turbo.bin')).toBe('large.v3.turbo');
     expect(dtwPreset('whisper/ggml-small.bin')).toBe('small');

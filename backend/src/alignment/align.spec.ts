@@ -1,4 +1,13 @@
-import { ALIGN_LEAD_SEC, ALIGN_TAIL_SEC, alignLines, alignSequences, normalizeWords, type TimedWord } from './align.js';
+import {
+  ALIGN_LEAD_SEC,
+  ALIGN_TAIL_SEC,
+  alignLines,
+  alignSequences,
+  alignWords,
+  normalizeWords,
+  splitWords,
+  type TimedWord,
+} from './align.js';
 
 /** Heard words one after another, 0.5 s each, starting at `from`. */
 function heard(text: string, from = 0): TimedWord[] {
@@ -121,5 +130,62 @@ describe('alignLines', () => {
     ]);
     expect(alignLines(['Hello.'], [])).toEqual([{ startSec: null, endSec: null, confidence: 0 }]);
     expect(alignLines([], heard('hello'))).toEqual([]);
+  });
+});
+
+describe('splitWords', () => {
+  it('splits a line at spaces and keeps the punctuation on its word', () => {
+    expect(splitWords('  Hi,   Clive. Is that you? ')).toEqual(['Hi,', 'Clive.', 'Is', 'that', 'you?']);
+    expect(splitWords('')).toEqual([]);
+  });
+});
+
+describe('alignWords', () => {
+  const lead = (sec: number) => Math.round((sec - ALIGN_LEAD_SEC) * 100) / 100;
+
+  it('times each word of each line, a little early like the lines', () => {
+    const timings = alignWords(['Hello?', 'Hi, Clive.'], heard('Hello? Hi, Clive.', 10));
+
+    expect(timings).toEqual([
+      [{ start: lead(10), end: lead(10.4) }],
+      [
+        { start: lead(10.5), end: lead(10.9) },
+        { start: lead(11), end: lead(11.4) },
+      ],
+    ]);
+  });
+
+  it('leaves a word Whisper did not hear, and a word of only punctuation, without a time', () => {
+    const timings = alignWords(['Yes — I did.'], heard('Yes did', 5));
+
+    expect(timings[0][0]).toEqual({ start: lead(5), end: lead(5.4) });
+    expect(timings[0][1]).toBeNull(); // —
+    expect(timings[0][2]).toBeNull(); // I
+    expect(timings[0][3]).toEqual({ start: lead(5.5), end: lead(5.9) });
+  });
+
+  it('runs a spelled-out word from its first letter to its last', () => {
+    const timings = alignWords(['It is S-A-M, right?'], heard('It is S A M right', 0));
+
+    expect(timings[0][2]).toEqual({ start: lead(1), end: lead(2.4) });
+    expect(timings[0][3]).toEqual({ start: lead(2.5), end: lead(2.9) });
+  });
+
+  it('never times a word before the start of the track', () => {
+    expect(alignWords(['Go'], heard('Go', 0.1))[0][0]).toEqual({ start: 0, end: lead(0.5) });
+  });
+
+  it('drops a time that goes back before the word ahead of it', () => {
+    const words: TimedWord[] = [
+      { text: 'one', start: 3, end: 3.4 },
+      { text: 'two', start: 1, end: 1.4 }, // a wrong time from the recognizer
+      { text: 'three', start: 4, end: 4.4 },
+    ];
+
+    expect(alignWords(['one two three'], words)[0].map((w) => w?.start ?? null)).toEqual([lead(3), null, lead(4)]);
+  });
+
+  it('gives every word of every line an entry, also with nothing heard', () => {
+    expect(alignWords(['Hi there', '', 'Bye'], [])).toEqual([[null, null], [], [null]]);
   });
 });

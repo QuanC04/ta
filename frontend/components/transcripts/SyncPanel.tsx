@@ -190,7 +190,7 @@ export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPan
         message={autoAlign.message}
         installed={autoAlign.installed}
         elapsedSec={autoAlign.elapsedSec}
-        estimateSec={estimatedAlignSeconds(duration)}
+        estimateSec={estimatedAlignSeconds(duration, autoAlign.secondsPerAudioSecond)}
         onStart={(force) => {
           const texts = lines.map((l) => l.text);
           autoAlign.run((signal) => alignTranscript(trackId, texts, force, signal).then((result) => ({ texts, result })));

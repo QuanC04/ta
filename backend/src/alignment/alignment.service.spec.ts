@@ -27,6 +27,7 @@ function setup(options: { stored?: { model: string; words: TimedWord[] }; instal
   const trackWords = { find: vi.fn().mockResolvedValue(options.stored), save: vi.fn().mockResolvedValue(undefined) };
   const whisper = {
     model: 'ggml-base.en',
+    secondsPerAudioSecond: 0.16,
     installed: vi.fn().mockResolvedValue(options.installed ?? true),
     transcribe: vi.fn().mockResolvedValue(heardWords),
   };
@@ -183,7 +184,11 @@ describe('AlignmentService', () => {
     await syncing;
   });
 
-  it('reports whether Whisper is installed', async () => {
-    await expect(setup({ installed: false }).service.status()).resolves.toEqual({ installed: false, model: 'ggml-base.en' });
+  it('reports whether Whisper is installed and how fast it usually is', async () => {
+    await expect(setup({ installed: false }).service.status()).resolves.toEqual({
+      installed: false,
+      model: 'ggml-base.en',
+      secondsPerAudioSecond: 0.16,
+    });
   });
 });

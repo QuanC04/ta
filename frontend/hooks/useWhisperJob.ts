@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ALIGN_SECONDS_PER_AUDIO_SECOND } from "@/lib/align";
 import { ApiError, getAlignmentStatus } from "@/lib/api";
 
 export type WhisperJobStatus = "idle" | "running" | "done" | "error";
@@ -18,6 +19,8 @@ export function useWhisperJob<T>(onDone: (result: T) => string) {
   const [now, setNow] = useState(0);
   /** null while unknown (backend not reached yet): the button stays usable. */
   const [installed, setInstalled] = useState<boolean | null>(null);
+  /** The backend's speed, for "thường khoảng …"; null while unknown. */
+  const [secondsPerAudioSecond, setSecondsPerAudioSecond] = useState<number | null>(null);
   const controller = useRef<AbortController | null>(null);
   const onDoneRef = useRef(onDone);
 
@@ -28,7 +31,11 @@ export function useWhisperJob<T>(onDone: (result: T) => string) {
   useEffect(() => {
     let alive = true;
     getAlignmentStatus().then(
-      (s) => alive && setInstalled(s.installed),
+      (s) => {
+        if (!alive) return;
+        setInstalled(s.installed);
+        setSecondsPerAudioSecond(s.secondsPerAudioSecond ?? ALIGN_SECONDS_PER_AUDIO_SECOND);
+      },
       () => undefined,
     );
     return () => {
@@ -75,5 +82,13 @@ export function useWhisperJob<T>(onDone: (result: T) => string) {
     setMessage(text);
   };
 
-  return { status, message, installed, elapsedSec: Math.max(0, Math.floor((now - startedAt) / 1000)), run, cancel };
+  return {
+    status,
+    message,
+    installed,
+    secondsPerAudioSecond,
+    elapsedSec: Math.max(0, Math.floor((now - startedAt) / 1000)),
+    run,
+    cancel,
+  };
 }

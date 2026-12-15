@@ -2,6 +2,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { tmpdir } from 'node:os';
 import { TracksRepository } from '../tracks/tracks.repository.js';
+import { TranscriptsRepository } from '../transcripts/transcripts.repository.js';
 import { AlignmentModule } from './alignment.module.js';
 import { SpeechRecognizer } from './speech-recognizer.js';
 import { TrackWordsRepository } from './track-words.repository.js';
@@ -32,6 +33,8 @@ async function recognizerFor(settings: Record<string, unknown>): Promise<SpeechR
     .overrideProvider(TracksRepository)
     .useValue({})
     .overrideProvider(TrackWordsRepository)
+    .useValue({})
+    .overrideProvider(TranscriptsRepository)
     .useValue({})
     .compile();
   const recognizer = moduleRef.get(SpeechRecognizer);

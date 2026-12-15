@@ -3,7 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FetchFn } from '../common/fetch.js';
-import { INITIAL_PROMPT, WorkersAiRecognizer, wordsFromWorkersAi } from './workers-ai.recognizer.js';
+import {
+  INITIAL_PROMPT,
+  WORKERS_AI_SECONDS_PER_AUDIO_SECOND,
+  WorkersAiRecognizer,
+  wordsFromWorkersAi,
+} from './workers-ai.recognizer.js';
 
 const result = {
   text: 'Hello? Hi, Clive.',
@@ -113,6 +118,7 @@ describe('WorkersAiRecognizer', () => {
     expect(body).toMatchObject({ language: 'en', initial_prompt: INITIAL_PROMPT, condition_on_previous_text: true });
     expect(Buffer.from(String(body.audio), 'base64').toString()).toBe('ID3 fake mp3');
     expect(recognizer.model).toBe('@cf/openai/whisper-large-v3-turbo');
+    expect(recognizer.secondsPerAudioSecond).toBe(WORKERS_AI_SECONDS_PER_AUDIO_SECOND);
     await expect(recognizer.installed()).resolves.toBe(true);
   });
 

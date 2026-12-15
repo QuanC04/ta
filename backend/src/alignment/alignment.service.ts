@@ -47,7 +47,11 @@ export class AlignmentService {
   ) {}
 
   async status(): Promise<AlignmentStatus> {
-    return { installed: await this.whisper.installed(), model: this.whisper.model };
+    return {
+      installed: await this.whisper.installed(),
+      model: this.whisper.model,
+      secondsPerAudioSecond: this.whisper.secondsPerAudioSecond,
+    };
   }
 
   async align(trackId: number, input: AlignRequest, signal: AbortSignal): Promise<AlignResponse> {

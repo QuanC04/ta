@@ -11,6 +11,7 @@ import type { TimedWord } from '../src/alignment/align.js';
 import { configureApp } from '../src/app.setup.js';
 import { TracksRepository } from '../src/tracks/tracks.repository.js';
 import { TracksService } from '../src/tracks/tracks.service.js';
+import { TranscriptsRepository } from '../src/transcripts/transcripts.repository.js';
 
 /** Track 1 exists; Whisper hears it as below; stored words live in a Map instead of MySQL. */
 const heard: TimedWord[] = [
@@ -32,8 +33,23 @@ const trackWords = {
   find: vi.fn(async (id: number) => stored.get(id)),
   save: vi.fn(async (id: number, model: string, words: TimedWord[]) => void stored.set(id, { model, words })),
 };
+/** Only track 1 has a saved transcript. */
+const transcripts = {
+  find: vi.fn(async (id: number) =>
+    id === 1
+      ? {
+          transcript: { trackId: 1, label: null, updatedAt: new Date('2026-12-16T00:00:00Z') },
+          lines: [
+            { position: 0, speaker: 'Debbie', text: 'Hello?', startSec: 13.8, endSec: null },
+            { position: 1, speaker: 'Clive', text: 'Hi, Clive.', startSec: 15.4, endSec: null },
+          ],
+        }
+      : undefined,
+  ),
+};
 const whisper = {
   model: 'ggml-base.en',
+  secondsPerAudioSecond: 0.16,
   installed: vi.fn(async () => true),
   transcribe: vi.fn(async () => heard),
 };
@@ -66,6 +82,8 @@ describe('Alignment API (e2e, no MySQL, no Whisper)', () => {
       .useValue({})
       .overrideProvider(TrackWordsRepository)
       .useValue(trackWords)
+      .overrideProvider(TranscriptsRepository)
+      .useValue(transcripts)
       .overrideProvider(SpeechRecognizer)
       .useValue(whisper)
       .compile();
@@ -78,7 +96,12 @@ describe('Alignment API (e2e, no MySQL, no Whisper)', () => {
 
   it('says whether Whisper is installed', async () => {
     const res = await request(app.getHttpServer()).get('/alignment').expect(200);
-    expect(res.body).toEqual({ installed: true, model: 'ggml-base.en' });
+    expect(res.body).toEqual({ installed: true, model: 'ggml-base.en', secondsPerAudioSecond: 0.16 });
+  });
+
+  it('has no word times before Whisper has heard the track', async () => {
+    const res = await request(app.getHttpServer()).get('/tracks/1/word-times').expect(200);
+    expect(res.body).toEqual({ model: null, lines: [] });
   });
 
   it('syncs the lines, then reuses what Whisper heard', async () => {
@@ -109,6 +132,21 @@ describe('Alignment API (e2e, no MySQL, no Whisper)', () => {
     expect(whisper.transcribe).toHaveBeenCalledTimes(1); // heard once, while syncing above
   });
 
+  it('times each word of the saved transcript from what Whisper heard', async () => {
+    const res = await request(app.getHttpServer()).get('/tracks/1/word-times').expect(200);
+    expect(res.body).toEqual({
+      model: 'ggml-base.en',
+      lines: [
+        [[13.8, 14.3]],
+        [
+          [15.4, 15.6],
+          [16.1, 16.4],
+        ],
+      ],
+    });
+    expect(whisper.transcribe).toHaveBeenCalledTimes(1); // never makes Whisper listen
+  });
+
   it('rejects a bad track id or body', async () => {
     await request(app.getHttpServer()).post('/tracks/abc/align').send({ lines: ['Hi.'] }).expect(400);
     await request(app.getHttpServer()).post('/tracks/1/align').send({ lines: [] }).expect(400);
@@ -116,11 +154,13 @@ describe('Alignment API (e2e, no MySQL, no Whisper)', () => {
     await request(app.getHttpServer()).post('/tracks/1/align').send({ lines: [123] }).expect(400);
     await request(app.getHttpServer()).post('/tracks/abc/transcribe').send({}).expect(400);
     await request(app.getHttpServer()).post('/tracks/1/transcribe').send({ force: 'yes' }).expect(400);
+    await request(app.getHttpServer()).get('/tracks/abc/word-times').expect(400);
   });
 
   it('answers 404 for an unknown track', async () => {
     await request(app.getHttpServer()).post('/tracks/99/align').send({ lines: ['Hi.'] }).expect(404);
     await request(app.getHttpServer()).post('/tracks/99/transcribe').send({}).expect(404);
+    await request(app.getHttpServer()).get('/tracks/99/word-times').expect(404);
   });
 
   it('answers 503 when Whisper is not installed and the track was never heard', async () => {

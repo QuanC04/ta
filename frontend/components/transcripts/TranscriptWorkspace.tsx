@@ -290,7 +290,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line bg-surface px-4 py-2.5 text-sm">
           <WhisperProgress
             elapsedSec={transcriber.elapsedSec}
-            estimateSec={estimatedAlignSeconds(track.durationSec)}
+            estimateSec={estimatedAlignSeconds(track.durationSec, transcriber.secondsPerAudioSecond)}
             onCancel={() => {
               transcriber.cancel("");
               setMessage({ kind: "ok", text: "Đã hủy: Whisper đã dừng, lời thoại giữ nguyên." });

@@ -1,7 +1,8 @@
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ExecFileFn, WHISPER_TIMEOUT_MS, WhisperRunner } from './whisper.runner.js';
+import { type ExecFileFn, WHISPER_SECONDS_PER_AUDIO_SECOND, WHISPER_TIMEOUT_MS, WhisperRunner } from './whisper.runner.js';
+import { WORKERS_AI_SECONDS_PER_AUDIO_SECOND } from './workers-ai.recognizer.js';
 
 const json = {
   transcription: [
@@ -83,5 +84,12 @@ describe('WhisperRunner', () => {
 
   it('names the model after its file', () => {
     expect(new WhisperRunner(options('ggml-base.en.bin'), fakeExec()).model).toBe('ggml-base.en');
+  });
+
+  it('is slower per second of audio than Workers AI', () => {
+    expect(new WhisperRunner(options('ggml-base.en.bin'), fakeExec()).secondsPerAudioSecond).toBe(
+      WHISPER_SECONDS_PER_AUDIO_SECOND,
+    );
+    expect(WHISPER_SECONDS_PER_AUDIO_SECOND).toBeGreaterThan(WORKERS_AI_SECONDS_PER_AUDIO_SECOND);
   });
 });

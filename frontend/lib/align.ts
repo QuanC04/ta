@@ -3,13 +3,22 @@ import type { AlignResult, TranscriptLine } from "./api";
 /** A synced line with fewer of its words heard the same as this gets a ⚠ to check by ear. */
 export const ALIGN_LOW_CONFIDENCE = 0.5;
 
-/** Whisper (base.en, 4 threads, laptop CPU): seconds of work per second of audio (4:30 track: 39 s; 4:18 track: 35-42 s). */
+/**
+ * Seconds of work per second of audio when the backend does not say (one built before it
+ * reported it): whisper.cpp base.en, 4 threads, laptop CPU (4:30 track: 39 s; 4:18 track: 35-42 s).
+ */
 export const ALIGN_SECONDS_PER_AUDIO_SECOND = 0.16;
 
-/** How long Whisper usually takes for a track, or null while its length is unknown. */
-export function estimatedAlignSeconds(durationSec: number | null | undefined): number | null {
-  if (!durationSec || !Number.isFinite(durationSec)) return null;
-  return Math.max(5, Math.round(durationSec * ALIGN_SECONDS_PER_AUDIO_SECOND));
+/**
+ * How long Whisper usually takes for a track at the backend's speed (`GET /alignment`), or null
+ * while the track's length or that speed is unknown.
+ */
+export function estimatedAlignSeconds(
+  durationSec: number | null | undefined,
+  secondsPerAudioSecond: number | null,
+): number | null {
+  if (!durationSec || !Number.isFinite(durationSec) || secondsPerAudioSecond === null) return null;
+  return Math.max(5, Math.round(durationSec * secondsPerAudioSecond));
 }
 
 /** The lines with Whisper's times, and the indexes of the lines to check by ear. */

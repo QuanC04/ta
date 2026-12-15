@@ -22,6 +22,9 @@ export const INITIAL_PROMPT = "Hello, and welcome. Today we will listen to a con
 /** A track of a few minutes comes back in seconds; past this something is wrong. */
 export const WORKERS_AI_TIMEOUT_MS = 5 * 60_000;
 
+/** whisper-large-v3-turbo, MP3 sent whole: a 4:19 track took 20-28 s, a 3:41 track 26 s. */
+export const WORKERS_AI_SECONDS_PER_AUDIO_SECOND = 0.11;
+
 const wordSchema = z.object({ word: z.string(), start: z.number(), end: z.number() });
 const resultSchema = z.object({
   segments: z
@@ -87,6 +90,8 @@ export function wordsFromWorkersAi(result: unknown): TimedWord[] {
 /** Sends the MP3 to Cloudflare Workers AI (Whisper on Cloudflare's GPUs) and returns the words it heard. */
 @Injectable()
 export class WorkersAiRecognizer extends SpeechRecognizer {
+  readonly secondsPerAudioSecond = WORKERS_AI_SECONDS_PER_AUDIO_SECOND;
+
   constructor(
     @Inject(WORKERS_AI_OPTIONS) private readonly options: WorkersAiOptions,
     @Inject(FETCH) private readonly fetchFn: FetchFn,

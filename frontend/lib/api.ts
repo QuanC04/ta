@@ -261,6 +261,8 @@ export interface AlignResult {
 export interface AlignmentStatus {
   installed: boolean;
   model: string;
+  /** Usual seconds of work per second of audio (whisper.cpp or Workers AI); missing from older backends. */
+  secondsPerAudioSecond?: number;
 }
 
 /** 429 from Workers AI: too many requests this minute, or the free allocation of the day is used up. */
@@ -301,6 +303,20 @@ export const transcribeTrack = (trackId: number, force: boolean, signal?: AbortS
     409: "Whisper đang nghe một bài khác, đợi xong rồi thử lại.",
     500: "Whisper không xử lý được bài này (xem log của backend).",
   });
+
+export interface WordTimes {
+  /** What heard the track, or null when nothing has yet (no word times then). */
+  model: string | null;
+  /**
+   * One per saved line (none when model is null); in each, one per word of its text split at
+   * spaces (splitWords): [startSec, endSec], or null where Whisper heard nothing in its place.
+   */
+  lines: ([number, number] | null)[][];
+}
+
+/** When each word of the saved transcript is said, from what Whisper heard when it was synced (never runs Whisper). */
+export const getWordTimes = (trackId: number) =>
+  request<WordTimes>(`/tracks/${trackId}/word-times`, { cache: "no-store" });
 
 // --- Folder documents (PDF read-outs) ----------------------------------------------
 

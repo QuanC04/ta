@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { PlaybackSnapshot } from "@/hooks/usePlaybackSave";
 import { ApiError, audioSrc, getTrack, saveProgress, type Track } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
-import { AudioPlayer, type PlaybackSnapshot } from "./AudioPlayer";
+import { AudioPlayer } from "./AudioPlayer";
 import { PlaylistNav } from "./player/PlaylistNav";
 import { BackLink } from "./ui/BackLink";
 import { Badge } from "./ui/Badge";

@@ -49,4 +49,17 @@ export interface AlignmentStatus {
   /** whisper-cli and the model are where WHISPER_CLI / WHISPER_MODEL say. */
   installed: boolean;
   model: string;
+  /** Usual seconds of work per second of audio for this recognizer (whisper.cpp or Workers AI). */
+  secondsPerAudioSecond: number;
+}
+
+/** When each word of the saved transcript is said (GET /tracks/:trackId/word-times). */
+export interface WordTimesResponse {
+  /** What heard the track, or null when nothing has yet (no word times then). */
+  model: string | null;
+  /**
+   * One per saved line (none when model is null); in each, one per word of its text split at
+   * spaces: [startSec, endSec], or null where Whisper heard nothing in its place.
+   */
+  lines: ([number, number] | null)[][];
 }

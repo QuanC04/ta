@@ -116,12 +116,18 @@ export function alignSequences(script: readonly string[], heard: readonly string
 
 const round = (sec: number) => Math.round(sec * 100) / 100;
 
+/** The heard words as compared, each with the times of the word Whisper wrote. */
+function normalizeHeard(words: readonly TimedWord[]): { word: string; start: number; end: number }[] {
+  const heard: { word: string; start: number; end: number }[] = [];
+  for (const w of words) for (const word of normalizeWords(w.text)) heard.push({ word, start: w.start, end: w.end });
+  return heard;
+}
+
 /** Start time (and confidence) of each transcript line, from the words Whisper heard. */
 export function alignLines(lines: readonly string[], words: readonly TimedWord[]): LineTiming[] {
   const script: { word: string; line: number }[] = [];
   lines.forEach((text, line) => normalizeWords(text).forEach((word) => script.push({ word, line })));
-  const heard: { word: string; start: number; end: number }[] = [];
-  for (const w of words) for (const word of normalizeWords(w.text)) heard.push({ word, start: w.start, end: w.end });
+  const heard = normalizeHeard(words);
 
   const pairs = alignSequences(
     script.map((s) => s.word),
@@ -158,6 +164,58 @@ export function alignLines(lines: readonly string[], words: readonly TimedWord[]
   if (last && last.last >= 0 && lastStart !== null) {
     const end = round(heard[last.last].end + ALIGN_TAIL_SEC);
     if (end > lastStart) timings[lastLine].endSec = end;
+  }
+  return timings;
+}
+
+/** When one word of a transcript line is said, in seconds. */
+export interface WordTiming {
+  start: number;
+  end: number;
+}
+
+/** The words of a line as the page shows them: split at spaces, punctuation kept ("Clive."). */
+export function splitWords(text: string): string[] {
+  return text.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * When each word of each line is said, from the words Whisper heard: one entry per word of
+ * splitWords(line), null where Whisper heard nothing in its place. Times start ALIGN_LEAD_SEC
+ * early, like the lines, so the first word of a line lights up when the line does.
+ */
+export function alignWords(lines: readonly string[], words: readonly TimedWord[]): (WordTiming | null)[][] {
+  const script: { word: string; line: number; index: number }[] = [];
+  const timings = lines.map((text, line) => {
+    const tokens = splitWords(text);
+    tokens.forEach((token, index) => normalizeWords(token).forEach((word) => script.push({ word, line, index })));
+    return tokens.map((): WordTiming | null => null);
+  });
+  const heard = normalizeHeard(words);
+
+  const pairs = alignSequences(
+    script.map((s) => s.word),
+    heard.map((h) => h.word),
+  );
+
+  // "S-A-N-J-A-Y," is several compared words: it runs from the first to the last of them.
+  script.forEach(({ line, index }, k) => {
+    const h = pairs[k];
+    if (h < 0) return;
+    const start = round(Math.max(0, heard[h].start - ALIGN_LEAD_SEC));
+    const end = round(Math.max(start, heard[h].end - ALIGN_LEAD_SEC));
+    const known = timings[line][index];
+    timings[line][index] = known ? { start: known.start, end: Math.max(known.end, end) } : { start, end };
+  });
+
+  // Starts must not go back: a word heard before the one ahead of it was matched wrongly.
+  let previousStart = -Infinity;
+  for (const line of timings) {
+    line.forEach((timing, index) => {
+      if (!timing) return;
+      if (timing.start < previousStart) line[index] = null;
+      else previousStart = timing.start;
+    });
   }
   return timings;
 }

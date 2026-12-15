@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { FETCH, type FetchFn, fetchProvider } from '../common/fetch.js';
 import type { Env } from '../config/env.js';
 import { TracksModule } from '../tracks/tracks.module.js';
+import { TranscriptsModule } from '../transcripts/transcripts.module.js';
 import { AlignmentController } from './alignment.controller.js';
 import { AlignmentService } from './alignment.service.js';
 import { SpeechRecognizer } from './speech-recognizer.js';
@@ -16,13 +17,15 @@ import {
   type WhisperOptions,
   WhisperRunner,
 } from './whisper.runner.js';
+import { WordTimesService } from './word-times.service.js';
 import { WORKERS_AI_OPTIONS, type WorkersAiOptions, WorkersAiRecognizer } from './workers-ai.recognizer.js';
 
 @Module({
-  imports: [TracksModule],
+  imports: [TracksModule, TranscriptsModule],
   controllers: [AlignmentController],
   providers: [
     AlignmentService,
+    WordTimesService,
     TrackWordsRepository,
     execFileProvider,
     fetchProvider,

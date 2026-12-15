@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 
-export type PageWidth = "narrow" | "default" | "medium" | "wide";
+export type PageWidth = "narrow" | "default" | "medium" | "wide" | "split";
 
 const WIDTHS: Record<PageWidth, string> = {
   narrow: "max-w-2xl",
   default: "max-w-3xl",
   medium: "max-w-4xl",
   wide: "max-w-5xl",
+  // One column, then two side by side on wide screens (the player and its transcript).
+  split: "max-w-3xl lg:max-w-6xl",
 };
 
 /** The page frame: centred column with breathing room. */
