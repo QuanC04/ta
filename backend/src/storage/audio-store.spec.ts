@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAudioDisk } from './audio-disk.js';
+import { createAudioDisk, createLocalCopyDisk } from './audio-disk.js';
 import { AudioStore } from './audio-store.js';
 
 const BYTES = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(100, 7)]);
@@ -98,6 +98,43 @@ describe('AudioStore', () => {
     expect(link.pathname).toMatch(/\/a\.mp3$/);
     expect(link.searchParams.get('X-Amz-Expires')).toBe(String(12 * 3600));
     expect(link.searchParams.get('X-Amz-Signature')).toBeTruthy();
+  });
+});
+
+describe('AudioStore with R2 and MP3s still on this machine', () => {
+  let dir: string;
+  let localCopy: LocalDisk;
+  let store: AudioStore;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'audio-copy-'));
+    localCopy = createLocalCopyDisk({ ...r2Settings, UPLOAD_DIR: dir })!;
+    await writeFile(join(dir, 'old.mp3'), BYTES); // uploaded before the bucket was set up
+    store = new AudioStore(createAudioDisk(r2Settings), localCopy);
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('plays an MP3 that is still here from here, not from the bucket', async () => {
+    await expect(store.link('old.mp3')).resolves.toBeUndefined();
+    expect(await store.diskFor('old.mp3')).toBe(localCopy);
+    expect(await store.sha256('old.mp3')).toBe(createHash('sha256').update(BYTES).digest('hex'));
+    const use = vi.fn().mockResolvedValue('heard');
+    await expect(store.withLocalFile('old.mp3', use)).resolves.toBe('heard');
+    expect(use).toHaveBeenCalledWith(localCopy.path('old.mp3'));
+  });
+
+  it('signs bucket links for the others', async () => {
+    const link = await store.link('new.mp3');
+
+    expect(link).toContain('X-Amz-Signature');
+    expect(await store.diskFor('new.mp3')).not.toBe(localCopy);
+  });
+
+  it('has no copy on this machine without R2', () => {
+    expect(createLocalCopyDisk({ ...noR2, UPLOAD_DIR: dir })).toBeNull();
   });
 });
 

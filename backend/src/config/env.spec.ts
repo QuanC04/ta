@@ -37,3 +37,29 @@ describe('envSchema: Workers AI settings', () => {
     expect(result.error?.issues[0].message).toContain('WORKERS_AI_ACCOUNT_ID');
   });
 });
+
+describe('envSchema: the lock', () => {
+  const secret = 'x'.repeat(32);
+
+  it('leaves the API open without APP_PASSWORD', () => {
+    expect(envSchema.parse(base)).toMatchObject({ APP_PASSWORD: '', AUTH_SECRET: '' });
+  });
+
+  it('accepts a password with a secret of 32 bytes or more', () => {
+    expect(envSchema.safeParse({ ...base, APP_PASSWORD: 'a long password', AUTH_SECRET: secret }).success).toBe(true);
+  });
+
+  it('refuses a short password', () => {
+    const result = envSchema.safeParse({ ...base, APP_PASSWORD: 'short', AUTH_SECRET: secret });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toContain('APP_PASSWORD is too short');
+  });
+
+  it('refuses a password without a long enough secret, saying how to make one', () => {
+    const result = envSchema.safeParse({ ...base, APP_PASSWORD: 'a long password', AUTH_SECRET: 'x'.repeat(31) });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toContain('randomBytes(32)');
+  });
+});

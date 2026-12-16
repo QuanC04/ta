@@ -8,6 +8,7 @@ import { Card } from "../ui/Card";
 import type { CardTone } from "../ui/card-styles";
 import { Notice } from "../ui/Notice";
 import { DailyChart } from "./DailyChart";
+import { DictationStatsCard } from "./DictationStatsCard";
 
 export function StatsView() {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -55,6 +56,7 @@ export function StatsView() {
           <Card>
             <DailyChart days={stats.days} today={stats.today} />
           </Card>
+          <DictationStatsCard />
           <Card className="flex flex-col gap-2">
             <h2 className="font-heading text-xl font-semibold">Nghe nhiều nhất</h2>
             {stats.topTracks.length === 0 ? (

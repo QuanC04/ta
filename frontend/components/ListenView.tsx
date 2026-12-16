@@ -10,7 +10,8 @@ import { BackLink } from "./ui/BackLink";
 import { Badge } from "./ui/Badge";
 import { Notice } from "./ui/Notice";
 
-export function ListenView({ id }: { id: string }) {
+/** `startAt`: seconds to start from and play (a link to one line, from a search); else where it was left. */
+export function ListenView({ id, startAt = null }: { id: string; startAt?: number | null }) {
   const trackId = Number(id);
   const [track, setTrack] = useState<Track | null>(null);
   const [error, setError] = useState<string | null>(
@@ -59,7 +60,8 @@ export function ListenView({ id }: { id: string }) {
           trackId={track.id}
           trackTitle={track.title}
           src={audioSrc(track)}
-          initialPosition={track.positionSec}
+          initialPosition={startAt ?? track.positionSec}
+          autoPlay={startAt !== null}
           initialRate={track.playbackRate}
           onDuration={onDuration}
           onSave={onSave}

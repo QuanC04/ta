@@ -76,6 +76,8 @@ export const REVIEW_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "S", action: "Nghe phát âm từ" },
   { keys: "E", action: "Nghe câu ví dụ (đọc máy)" },
   { keys: "C", action: "Nghe câu gốc trong bài nghe" },
+  { keys: "Enter (khi gõ)", action: "Ôn kiểu Nghe & gõ: kiểm tra từ vừa gõ" },
+  { keys: "Shift+Enter (khi gõ)", action: "Ôn kiểu Nghe & gõ: nghe lại" },
 ];
 
 /** A word saved while listening keeps this much sound around the moment when no line is synced. */

@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 const R2_SETTINGS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'] as const;
 
+/** Anyone can try passwords against a public backend: short ones fall quickly. */
+export const MIN_PASSWORD_LENGTH = 10;
+/** HS256 needs a key at least as long as its hash. */
+export const MIN_AUTH_SECRET_BYTES = 32;
+
 /**
  * Environment variables the backend needs. Copy `.env.example` to `.env`
  * and fill in `DATABASE_URL` before starting the app.
@@ -51,7 +56,28 @@ export const envSchema = z.object({
   WORKERS_AI_TOKEN: z.string().trim().default(''),
   WORKERS_AI_ACCOUNT_ID: z.string().trim().default(''),
   WORKERS_AI_MODEL: z.string().trim().min(1).default('@cf/openai/whisper-large-v3-turbo'),
+
+  // Optional but needed on any backend others can reach (Render): with a password, every route
+  // asks for the token POST /auth/login gives for it. AUTH_SECRET signs the tokens and the audio
+  // links (32+ bytes: `node -e "console.log(crypto.randomBytes(32).toString('base64'))"`).
+  // Without APP_PASSWORD the API is open, as on a PC only this machine can reach.
+  APP_PASSWORD: z.string().default(''),
+  AUTH_SECRET: z.string().trim().default(''),
 }).superRefine((env, ctx) => {
+  if (env.APP_PASSWORD !== '' && env.APP_PASSWORD.length < MIN_PASSWORD_LENGTH) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['APP_PASSWORD'],
+      message: `APP_PASSWORD is too short: use at least ${MIN_PASSWORD_LENGTH} characters`,
+    });
+  }
+  if (env.APP_PASSWORD !== '' && Buffer.byteLength(env.AUTH_SECRET) < MIN_AUTH_SECRET_BYTES) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['AUTH_SECRET'],
+      message: `APP_PASSWORD needs AUTH_SECRET of at least ${MIN_AUTH_SECRET_BYTES} bytes: node -e "console.log(crypto.randomBytes(32).toString('base64'))"`,
+    });
+  }
   if (env.WORKERS_AI_TOKEN !== '' && env.WORKERS_AI_ACCOUNT_ID === '' && env.R2_ACCOUNT_ID === '') {
     ctx.addIssue({
       code: 'custom',

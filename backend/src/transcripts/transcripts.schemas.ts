@@ -2,6 +2,23 @@ import { z } from 'zod';
 
 export const idSchema = z.coerce.number().int().positive();
 
+/** Words to find in every transcript: at least 2 characters, so a search is never "everything". */
+export const searchQuerySchema = z.string().trim().min(2).max(100);
+
+/** Most lines one search answers with. */
+export const SEARCH_LIMIT = 50;
+
+/** A transcript line that contains the words searched for, with its track. */
+export interface TranscriptMatch {
+  trackId: number;
+  title: string;
+  position: number;
+  speaker: string | null;
+  text: string;
+  /** null until the line is synced: the result then opens the track at its start. */
+  startSec: number | null;
+}
+
 const seconds = z.number().min(0).max(24 * 3600).nullable();
 
 export const transcriptLineSchema = z.object({

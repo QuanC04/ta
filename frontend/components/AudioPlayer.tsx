@@ -44,6 +44,8 @@ interface AudioPlayerProps {
   src: string;
   initialPosition?: number;
   initialRate?: number;
+  /** Play from initialPosition as soon as the audio loads. */
+  autoPlay?: boolean;
   /** Title and track details, shown at the top of the player card. */
   header?: React.ReactNode;
   onDuration?: (duration: number) => void;
@@ -62,11 +64,12 @@ export function AudioPlayer({
   src,
   initialPosition,
   initialRate,
+  autoPlay,
   header,
   onDuration,
   onSave,
 }: AudioPlayerProps) {
-  const { audioRef, state, actions } = useAudioPlayer({ initialPosition, initialRate, onDuration });
+  const { audioRef, state, actions } = useAudioPlayer({ initialPosition, initialRate, autoPlay, onDuration });
   const { playing, currentTime, duration, rate, volume, muted, loop, error } = state;
   const marks = useBookmarks(trackId);
   const waveform = useWaveform(trackId);

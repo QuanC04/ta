@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useToast } from "@/hooks/useToast";
+import { useTranscriptSearch } from "@/hooks/useTranscriptSearch";
 import {
   ApiError,
   createFolder,
   deleteFolder,
   deleteTrack,
+  type DictationProgress,
   type Folder,
+  listDictationProgress,
   listFolders,
   listTracks,
   listTranscriptSummaries,
@@ -17,39 +20,51 @@ import {
   updateTrack,
   uploadTrack,
 } from "@/lib/api";
+import { matchesTitle, TRANSCRIPT_SEARCH_MIN } from "@/lib/search";
 import { byTitle } from "@/lib/sort";
 import { Card } from "./ui/Card";
+import { fieldClass } from "./ui/field-styles";
 import { Notice } from "./ui/Notice";
 import { FolderBar, type FolderFilter } from "./library/FolderBar";
 import { TrackRow } from "./library/TrackRow";
+import { TranscriptMatches } from "./library/TranscriptMatches";
 import { UploadZone } from "./library/UploadZone";
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+/** Dictation marks are extras: the library still shows when they cannot be loaded. */
+const dictationOrNone = () => listDictationProgress().catch((): DictationProgress[] => []);
 
 export function TrackLibrary() {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [transcripts, setTranscripts] = useState<Map<number, TranscriptSummary>>(new Map());
+  const [dictation, setDictation] = useState<Map<number, DictationProgress>>(new Map());
   const [filter, setFilter] = useState<FolderFilter>("all");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const transcriptSearch = useTranscriptSearch(query);
   const toast = useToast();
 
   const load = useCallback(async () => {
-    const [t, f, s] = await Promise.all([listTracks(), listFolders(), listTranscriptSummaries()]);
+    const [t, f, s, d] = await Promise.all([listTracks(), listFolders(), listTranscriptSummaries(), dictationOrNone()]);
     setTracks(t);
     setFolders(f);
     setTranscripts(new Map(s.map((x) => [x.trackId, x])));
+    setDictation(new Map(d.map((x) => [x.trackId, x])));
     setLoadError(null);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listTracks(), listFolders(), listTranscriptSummaries()])
-      .then(([t, f, s]) => {
+    Promise.all([listTracks(), listFolders(), listTranscriptSummaries(), dictationOrNone()])
+      .then(([t, f, s, d]) => {
         if (cancelled) return;
         setTracks(t);
         setFolders(f);
         setTranscripts(new Map(s.map((x) => [x.trackId, x])));
+        setDictation(new Map(d.map((x) => [x.trackId, x])));
       })
       .catch((e: unknown) => !cancelled && setLoadError(errorText(e, "Có lỗi xảy ra.")));
     return () => {
@@ -61,10 +76,12 @@ export function TrackLibrary() {
 
   const shown = useMemo(() => {
     if (!tracks) return null;
+    // A search looks through every folder.
+    if (query.trim()) return tracks.filter((t) => matchesTitle(t.title, query)).sort(byTitle);
     if (filter === "all") return tracks; // newest first, as the API returns them
     const folderId = filter === "none" ? null : filter;
     return tracks.filter((t) => t.folderId === folderId).sort(byTitle); // playlist order
-  }, [tracks, filter]);
+  }, [tracks, filter, query]);
 
   const selectedFolder = typeof filter === "number" ? folders.find((f) => f.id === filter) : undefined;
   const unfiledCount = tracks?.filter((t) => t.folderId === null).length ?? 0;
@@ -131,7 +148,19 @@ export function TrackLibrary() {
         }}
       />
 
-      <section>
+      <section className="flex flex-col gap-3">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+          placeholder="Tìm tên bài, hoặc một câu trong lời thoại của mọi bài…"
+          aria-label="Tìm bài nghe hoặc câu trong lời thoại"
+          className={`${fieldClass} w-full py-2 text-base`}
+        />
+        {query.trim().length >= TRANSCRIPT_SEARCH_MIN && (
+          <TranscriptMatches search={transcriptSearch} loading={transcriptSearch.loading} />
+        )}
         {loadError && (
           <Notice>
             {loadError}{" "}
@@ -143,7 +172,11 @@ export function TrackLibrary() {
         {!loadError && shown === null && <p className="text-ink-muted">Đang tải…</p>}
         {shown?.length === 0 && (
           <p className="text-ink-muted">
-            {filter === "all" ? "Chưa có bài nào. Hãy tải lên file MP3 đầu tiên." : "Thư mục này chưa có bài nào."}
+            {searching
+              ? `Không có bài nào tên chứa “${query.trim()}”.`
+              : filter === "all"
+                ? "Chưa có bài nào. Hãy tải lên file MP3 đầu tiên."
+                : "Thư mục này chưa có bài nào."}
           </p>
         )}
         {shown && shown.length > 0 && (
@@ -155,6 +188,7 @@ export function TrackLibrary() {
                 track={t}
                 folders={folders}
                 transcript={transcripts.get(t.id)}
+                dictation={dictation.get(t.id)}
                 onRename={(track, title) =>
                   act(() => updateTrack(track.id, { title }), `Đã đổi tên thành "${title}"`, "Đổi tên thất bại.")
                 }

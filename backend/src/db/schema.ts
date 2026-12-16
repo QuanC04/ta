@@ -145,6 +145,30 @@ export const listeningDays = mysqlTable(
   (t) => [uniqueIndex('listening_days_day_track_idx').on(t.day, t.trackId)],
 );
 
+/**
+ * One transcript line typed in dictation: `score` is the share of its words (0-100) typed right
+ * without a hint or the answer. `lineText` is the line as it was then, so a line edited since
+ * starts over. The day is the learner's local date, from the browser.
+ */
+export const dictationAttempts = mysqlTable(
+  'dictation_attempts',
+  {
+    id: int().primaryKey().autoincrement(),
+    trackId: int('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    position: int().notNull(),
+    lineText: text('line_text').notNull(),
+    score: smallint().notNull(),
+    day: date({ mode: 'string' }).notNull(),
+    createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('dictation_attempts_track_position_idx').on(t.trackId, t.position),
+    index('dictation_attempts_day_idx').on(t.day),
+  ],
+);
+
 /** A set of flashcards: a topic ("Travel") or the new words of one track. */
 export const decks = mysqlTable(
   'decks',
@@ -222,6 +246,7 @@ export type TrackWords = typeof trackWords.$inferSelect;
 export type Transcript = typeof transcripts.$inferSelect;
 export type TranscriptLine = typeof transcriptLines.$inferSelect;
 export type FolderDocument = typeof folderDocuments.$inferSelect;
+export type DictationAttempt = typeof dictationAttempts.$inferSelect;
 export type Deck = typeof decks.$inferSelect;
 export type Card = typeof cards.$inferSelect;
 export type NewCard = typeof cards.$inferInsert;

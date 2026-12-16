@@ -8,9 +8,11 @@ import { createPool } from 'mysql2/promise';
 import { resolve } from 'node:path';
 import { AppController } from './app.controller.js';
 import { AlignmentModule } from './alignment/alignment.module.js';
+import { AuthModule } from './auth/auth.module.js';
 import { AppService } from './app.service.js';
 import { type Env, envSchema } from './config/env.js';
 import { BookmarksModule } from './bookmarks/bookmarks.module.js';
+import { DictationModule } from './dictation/dictation.module.js';
 import { DictionaryModule } from './dictionary/dictionary.module.js';
 import { DocumentsModule } from './documents/documents.module.js';
 import { FoldersModule } from './folders/folders.module.js';
@@ -56,6 +58,8 @@ interface CallbackConnection {
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'backend',
     }),
+    // The global guard: every route below needs the token once APP_PASSWORD is set.
+    AuthModule,
     TracksModule,
     FoldersModule,
     BookmarksModule,
@@ -63,6 +67,7 @@ interface CallbackConnection {
     TranscriptsModule,
     DocumentsModule,
     StatsModule,
+    DictationModule,
     VocabModule,
     DictionaryModule,
     AlignmentModule,

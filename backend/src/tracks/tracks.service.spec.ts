@@ -4,10 +4,16 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ConfigService } from '@nestjs/config';
+import { AudioLinks } from '../auth/audio-links.js';
+import { AuthSettings } from '../auth/auth-settings.js';
 import type { Track } from '../db/schema.js';
 import type { AudioStore } from '../storage/audio-store.js';
 import type { TracksRepository } from './tracks.repository.js';
 import { TracksService } from './tracks.service.js';
+
+/** The disk AudioStore says the MP3 is on, when the API serves it itself. */
+const localDisk = { name: 'local disk' };
 
 function makeTrack(overrides: Partial<Track> = {}): Track {
   return {
@@ -36,7 +42,7 @@ describe('TracksService', () => {
     [K in keyof TracksRepository]: ReturnType<typeof vi.fn>;
   };
   let audio: {
-    [K in 'save' | 'remove' | 'sha256' | 'link' | 'withLocalFile']: ReturnType<typeof vi.fn>;
+    [K in 'save' | 'remove' | 'sha256' | 'link' | 'diskFor' | 'withLocalFile']: ReturnType<typeof vi.fn>;
   };
   let service: TracksService;
 
@@ -57,9 +63,15 @@ describe('TracksService', () => {
       remove: vi.fn().mockResolvedValue(undefined),
       sha256: vi.fn(),
       link: vi.fn().mockResolvedValue(undefined),
+      diskFor: vi.fn().mockResolvedValue(localDisk),
       withLocalFile: vi.fn(),
     };
-    service = new TracksService(repo as unknown as TracksRepository, audio as unknown as AudioStore);
+    // Open backend (no APP_PASSWORD): audio links are the bare route.
+    service = new TracksService(
+      repo as unknown as TracksRepository,
+      audio as unknown as AudioStore,
+      new AudioLinks(new AuthSettings(new ConfigService({}))),
+    );
   });
 
   afterEach(async () => {
@@ -228,7 +240,8 @@ describe('TracksService', () => {
   it('serves the MP3 itself when it is on a local disk', async () => {
     repo.findById.mockResolvedValue(makeTrack());
 
-    await expect(service.audioSource(1)).resolves.toEqual({ key: 'abc.mp3' });
+    await expect(service.audioSource(1)).resolves.toEqual({ key: 'abc.mp3', disk: localDisk });
+    expect(audio.diskFor).toHaveBeenCalledWith('abc.mp3');
     await expect(service.audioLink(1)).resolves.toEqual({ url: '/tracks/1/audio' });
   });
 

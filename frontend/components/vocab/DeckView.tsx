@@ -10,9 +10,9 @@ import {
   type Card,
   createCard,
   type Deck,
-  deckExportUrl,
   deleteCard,
   deleteDeck,
+  exportDeck,
   getDeck,
   importDeckCsv,
   listDeckCards,
@@ -48,6 +48,21 @@ export function DeckView({ deckId }: { deckId: number }) {
   const clip = useClipPlayer();
   const toast = useToast();
   const today = localDay();
+
+  /** Saves the deck as a CSV file (fetched with the token, so a locked backend lets it through). */
+  const downloadCsv = async () => {
+    try {
+      const { blob, fileName } = await exportDeck(deckId, deck?.name ?? "deck");
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? `Không xuất được CSV: ${e.message}` : "Không xuất được CSV.");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -167,9 +182,9 @@ export function DeckView({ deckId }: { deckId: number }) {
                 <input type="file" accept=".csv,.tsv,.txt,text/csv" onChange={importCsv} className="sr-only" />
               </label>
               {deck.cardCount > 0 && (
-                <a href={deckExportUrl(deckId)} className={button}>
+                <Button size="sm" onClick={() => void downloadCsv()}>
                   Xuất CSV
-                </a>
+                </Button>
               )}
               <Button variant="danger" size="sm" onClick={removeDeck}>
                 Xóa bộ thẻ

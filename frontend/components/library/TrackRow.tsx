@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { Folder, Track, TranscriptSummary } from "@/lib/api";
+import type { DictationProgress, Folder, Track, TranscriptSummary } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
 import { Badge } from "../ui/Badge";
+import { DictationBadge } from "./DictationBadge";
 import { Button } from "../ui/Button";
 import { fieldClass } from "../ui/field-styles";
 
@@ -12,12 +13,13 @@ interface TrackRowProps {
   track: Track;
   folders: Folder[];
   transcript?: TranscriptSummary;
+  dictation?: DictationProgress;
   onRename: (track: Track, title: string) => Promise<void>;
   onMove: (track: Track, folderId: number | null) => Promise<void>;
   onDelete: (track: Track) => Promise<void>;
 }
 
-export function TrackRow({ track, folders, transcript, onRename, onMove, onDelete }: TrackRowProps) {
+export function TrackRow({ track, folders, transcript, dictation, onRename, onMove, onDelete }: TrackRowProps) {
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(track.title);
   const done = track.durationSec ? Math.min(1, track.positionSec / track.durationSec) : 0;
@@ -68,6 +70,7 @@ export function TrackRow({ track, folders, transcript, onRename, onMove, onDelet
               </Badge>
             </Link>
           )}
+          {dictation && <DictationBadge progress={dictation} />}
         </p>
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken shadow-well">
           <div className="h-full rounded-full bg-accent" style={{ width: `${done * 100}%` }} />

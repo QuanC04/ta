@@ -15,7 +15,8 @@ export interface TrackResponse {
   audioUrl: string;
 }
 
-export function toTrackResponse(track: Track): TrackResponse {
+/** `audioUrl`: the API route that plays it, signed when the backend is locked (AudioLinks). */
+export function toTrackResponse(track: Track, audioUrl: string): TrackResponse {
   return {
     id: track.id,
     title: track.title,
@@ -27,11 +28,6 @@ export function toTrackResponse(track: Track): TrackResponse {
     folderId: track.folderId,
     createdAt: track.createdAt.toISOString(),
     lastPlayedAt: track.lastPlayedAt ? track.lastPlayedAt.toISOString() : null,
-    audioUrl: audioUrlOf(track.id),
+    audioUrl,
   };
-}
-
-/** The API route that plays a track: it serves the MP3, or redirects to a signed R2 link. */
-export function audioUrlOf(id: number): string {
-  return `/tracks/${id}/audio`;
 }

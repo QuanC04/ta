@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AudioLinks } from '../auth/audio-links.js';
 import { MYSQL_DUPLICATE, MYSQL_MISSING_PARENT, mysqlErrorCode } from '../db/errors.js';
 import { addDays } from '../stats/days.js';
 import { cardsFromCsv, cardsToCsv } from './csv.js';
@@ -38,6 +39,8 @@ export interface CardResponse {
   trackId: number | null;
   clipStartSec: number | null;
   clipEndSec: number | null;
+  /** The API route that plays the card's track (signed when locked), null without a track. */
+  audioUrl: string | null;
   ease: number;
   intervalDays: number;
   repetitions: number;
@@ -55,6 +58,8 @@ export interface ReviewQueueResponse {
   newCount: number;
   /** All new cards waiting, before the daily limit. */
   newTotal: number;
+  /** Cards answered at least once today: with dueCount + newCount, how far today's review got. */
+  reviewedToday: number;
   cards: (CardResponse & { preview: Record<Rating, number> })[];
 }
 
@@ -70,7 +75,7 @@ function toDeck(row: DeckRow): DeckResponse {
   return { ...row, createdAt: row.createdAt.toISOString() };
 }
 
-function toCard(row: CardRow): CardResponse {
+function toCard(row: CardRow, links: AudioLinks): CardResponse {
   return {
     id: row.id,
     deckId: row.deckId,
@@ -85,6 +90,7 @@ function toCard(row: CardRow): CardResponse {
     trackId: row.trackId,
     clipStartSec: row.clipStartSec,
     clipEndSec: row.clipEndSec,
+    audioUrl: row.trackId === null ? null : links.path(row.trackId),
     ease: row.ease,
     intervalDays: row.intervalDays,
     repetitions: row.repetitions,
@@ -102,7 +108,12 @@ function contentDisposition(name: string): string {
 
 @Injectable()
 export class VocabService {
-  constructor(private readonly vocab: VocabRepository) {}
+  constructor(
+    private readonly vocab: VocabRepository,
+    private readonly links: AudioLinks,
+  ) {}
+
+  private readonly card = (row: CardRow): CardResponse => toCard(row, this.links);
 
   // --- Decks -----------------------------------------------------------------
 
@@ -148,11 +159,11 @@ export class VocabService {
   async listDeckCards(deckId: number): Promise<CardResponse[]> {
     const rows = await this.vocab.cardsByDeck(deckId);
     if (rows.length === 0 && !(await this.vocab.deckExists(deckId))) throw new NotFoundException('Deck not found');
-    return rows.map(toCard);
+    return rows.map(this.card);
   }
 
   async listTrackCards(trackId: number): Promise<CardResponse[]> {
-    return (await this.vocab.cardsByTrack(trackId)).map(toCard);
+    return (await this.vocab.cardsByTrack(trackId)).map(this.card);
   }
 
   async createCard(body: CreateCard): Promise<CardResponse> {
@@ -186,7 +197,7 @@ export class VocabService {
   private async getCard(id: number): Promise<CardResponse> {
     const row = await this.vocab.findCard(id);
     if (!row) throw new NotFoundException('Card not found');
-    return toCard(row);
+    return this.card(row);
   }
 
   private async cardWrite<T>(write: () => Promise<T>): Promise<T> {
@@ -205,11 +216,12 @@ export class VocabService {
   /** Due cards first (oldest due first), then new cards up to the daily limit. */
   async reviewQueue({ today, deckId }: ReviewQuery): Promise<ReviewQueueResponse> {
     if (deckId !== undefined && !(await this.vocab.deckExists(deckId))) throw new NotFoundException('Deck not found');
-    const [due, dueCount, newTotal, introduced] = await Promise.all([
+    const [due, dueCount, newTotal, introduced, reviewedToday] = await Promise.all([
       this.vocab.dueCards(today, deckId, REVIEW_BATCH),
       this.vocab.countDue(today, deckId),
       this.vocab.countNew(deckId),
       this.vocab.introducedToday(today),
+      this.vocab.reviewedOn(today, deckId),
     ]);
     const newAllowed = Math.max(0, NEW_CARDS_PER_DAY - introduced);
     const fresh = await this.vocab.newCards(deckId, Math.min(newAllowed, REVIEW_BATCH - due.length));
@@ -218,7 +230,8 @@ export class VocabService {
       dueCount,
       newCount: fresh.length,
       newTotal,
-      cards: [...due, ...fresh].map((row) => ({ ...toCard(row), preview: previewIntervals(row) })),
+      reviewedToday,
+      cards: [...due, ...fresh].map((row) => ({ ...this.card(row), preview: previewIntervals(row) })),
     };
   }
 

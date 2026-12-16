@@ -9,7 +9,7 @@ describe('TranscriptsService', () => {
   let service: TranscriptsService;
 
   beforeEach(() => {
-    repo = { find: vi.fn(), summaries: vi.fn(), replace: vi.fn(), delete: vi.fn() };
+    repo = { find: vi.fn(), search: vi.fn(), summaries: vi.fn(), replace: vi.fn(), delete: vi.fn() };
     service = new TranscriptsService(repo as unknown as TranscriptsRepository);
   });
 
@@ -25,6 +25,14 @@ describe('TranscriptsService', () => {
       updatedAt: updatedAt.toISOString(),
       lines: [{ position: 0, speaker: 'A', text: 'Hello.', startSec: 1, endSec: 2 }],
     });
+  });
+
+  it('searches every transcript, at most 50 lines', async () => {
+    const match = { trackId: 2, title: 'Lesson 2', position: 4, speaker: null, text: 'A return ticket, please.', startSec: 12.5 };
+    repo.search.mockResolvedValue([match]);
+
+    await expect(service.search('return ticket')).resolves.toEqual([match]);
+    expect(repo.search).toHaveBeenCalledWith('return ticket', 50);
   });
 
   it('answers 404 before a transcript exists', async () => {

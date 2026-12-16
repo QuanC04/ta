@@ -1,4 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AudioLinks } from '../auth/audio-links.js';
+import { AuthSettings } from '../auth/auth-settings.js';
 import type { CardRow, VocabRepository } from './vocab.repository.js';
 import { NEW_CARDS_PER_DAY, VocabService } from './vocab.service.js';
 
@@ -49,10 +52,12 @@ describe('VocabService', () => {
       countDue: vi.fn().mockResolvedValue(0),
       countNew: vi.fn().mockResolvedValue(0),
       introducedToday: vi.fn().mockResolvedValue(0),
+      reviewedOn: vi.fn().mockResolvedValue(0),
       applyReview: vi.fn(),
       importCards: vi.fn(),
     };
-    service = new VocabService(repo as unknown as VocabRepository);
+    // Open backend (no APP_PASSWORD): audio links are the bare route.
+    service = new VocabService(repo as unknown as VocabRepository, new AudioLinks(new AuthSettings(new ConfigService({}))));
   });
 
   it('answers 409 for a duplicate deck name and 404 for a missing track', async () => {
@@ -91,12 +96,14 @@ describe('VocabService', () => {
     repo.countDue.mockResolvedValue(1);
     repo.countNew.mockResolvedValue(50);
     repo.introducedToday.mockResolvedValue(5);
+    repo.reviewedOn.mockResolvedValue(7);
     repo.newCards.mockResolvedValue([cardRow(2)]);
 
     const queue = await service.reviewQueue({ today: '2026-12-13' });
 
     expect(repo.newCards).toHaveBeenCalledWith(undefined, NEW_CARDS_PER_DAY - 5);
-    expect(queue).toMatchObject({ dueCount: 1, newCount: 1, newTotal: 50 });
+    expect(repo.reviewedOn).toHaveBeenCalledWith('2026-12-13', undefined);
+    expect(queue).toMatchObject({ dueCount: 1, newCount: 1, newTotal: 50, reviewedToday: 7 });
     expect(queue.cards.map((c) => c.id)).toEqual([1, 2]);
     expect(queue.cards[0].preview).toEqual({ again: 0, hard: 7, good: 15, easy: 20 });
   });

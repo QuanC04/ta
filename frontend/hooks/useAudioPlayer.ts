@@ -16,6 +16,8 @@ export interface LoopState {
 export interface AudioPlayerOptions {
   initialPosition?: number;
   initialRate?: number;
+  /** Start playing once loaded (a link to one line; the click that followed it allows sound). */
+  autoPlay?: boolean;
   onDuration?: (duration: number) => void;
 }
 
@@ -28,7 +30,12 @@ const EMPTY_LOOP: LoopState = { a: null, b: null, enabled: false, repeat: Infini
  * Wraps an <audio> element: playback, precise seeking, speed, volume and A-B looping.
  * Render `<audio ref={audioRef} src=... />` and drive it with the returned actions.
  */
-export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuration }: AudioPlayerOptions = {}) {
+export function useAudioPlayer({
+  initialPosition = 0,
+  initialRate = 1,
+  autoPlay = false,
+  onDuration,
+}: AudioPlayerOptions = {}) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(initialPosition);
@@ -42,7 +49,7 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
   const loopRef = useRef(loop);
   /** When set, playback pauses on reaching this time (one line, auto-pause per line). */
   const pauseAtRef = useRef<number | null>(null);
-  const initial = useRef({ position: initialPosition, rate: roundRate(initialRate), onDuration });
+  const initial = useRef({ position: initialPosition, rate: roundRate(initialRate), autoPlay, onDuration });
 
   useEffect(() => {
     loopRef.current = loop;
@@ -92,6 +99,8 @@ export function useAudioPlayer({ initialPosition = 0, initialRate = 1, onDuratio
       audio.preservesPitch = true; // slower speech, same voice
       setCurrentTime(audio.currentTime);
       initial.current.onDuration?.(d);
+      // Refused without a recent click (a link opened in a new tab): it then waits for Play.
+      if (initial.current.autoPlay) audio.play().catch(() => {});
     };
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);

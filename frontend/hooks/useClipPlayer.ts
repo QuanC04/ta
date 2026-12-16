@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audioSrc, type Card } from "@/lib/api";
 
-type ClipCard = Pick<Card, "id" | "trackId" | "clipStartSec" | "clipEndSec">;
+type ClipCard = Pick<Card, "id" | "trackId" | "clipStartSec" | "clipEndSec" | "audioUrl">;
 
 export function hasClip(card: ClipCard): card is ClipCard & { trackId: number; clipStartSec: number } {
   return card.trackId !== null && card.clipStartSec !== null;
@@ -40,7 +40,8 @@ export function useClipPlayer() {
       const el = audio.current;
       const start = card.clipStartSec;
       const end = card.clipEndSec ?? start + DEFAULT_CLIP_SEC;
-      const src = audioSrc({ audioUrl: `/tracks/${card.trackId}/audio` });
+      // The card's signed link; an older backend sends none and plays the bare route.
+      const src = audioSrc({ audioUrl: card.audioUrl ?? `/tracks/${card.trackId}/audio` });
 
       const begin = () => {
         el.currentTime = start;

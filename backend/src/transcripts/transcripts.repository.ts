@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, eq, like } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
-import { type Transcript, type TranscriptLine, transcriptLines, transcripts } from '../db/schema.js';
-import type { SaveTranscript, TranscriptSummary } from './transcripts.schemas.js';
+import { type Transcript, type TranscriptLine, tracks, transcriptLines, transcripts } from '../db/schema.js';
+import type { SaveTranscript, TranscriptMatch, TranscriptSummary } from './transcripts.schemas.js';
+
+/** LIKE pattern for text anywhere in a line: % and _ typed by the learner are taken literally. */
+export const containing = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 @Injectable()
 export class TranscriptsRepository {
@@ -18,6 +21,24 @@ export class TranscriptsRepository {
       .where(eq(transcriptLines.trackId, trackId))
       .orderBy(asc(transcriptLines.position));
     return { transcript, lines };
+  }
+
+  /** Lines containing `text` (any case, as the column's collation compares), by track title then line. */
+  search(text: string, limit: number): Promise<TranscriptMatch[]> {
+    return this.db
+      .select({
+        trackId: tracks.id,
+        title: tracks.title,
+        position: transcriptLines.position,
+        speaker: transcriptLines.speaker,
+        text: transcriptLines.text,
+        startSec: transcriptLines.startSec,
+      })
+      .from(transcriptLines)
+      .innerJoin(tracks, eq(tracks.id, transcriptLines.trackId))
+      .where(like(transcriptLines.text, containing(text)))
+      .orderBy(asc(tracks.title), asc(tracks.id), asc(transcriptLines.position))
+      .limit(limit);
   }
 
   async summaries(): Promise<TranscriptSummary[]> {

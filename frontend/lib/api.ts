@@ -1,5 +1,8 @@
 /** Calls to the NestJS backend. Base URL comes from NEXT_PUBLIC_API_URL (see .env.example). */
 
+import { authToken, signInNeeded } from "./auth";
+import { isSleepyBackend, retryDelay, WAKE_TIMEOUT_MS, WAKING_STATUSES, watchCall } from "./server-wake";
+
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
 export interface Track {
@@ -39,6 +42,7 @@ type StatusMessages = Partial<Record<number, string>>;
 function messageFor(status: number, body: unknown, custom?: StatusMessages): string {
   const own = custom?.[status];
   if (own) return own;
+  if (status === 401) return "Cần nhập mật khẩu của backend.";
   if (status === 404) return "Không tìm thấy bài nghe.";
   if (status === 413) return "File quá lớn.";
   if (status === 409) return "Tên này đã tồn tại.";
@@ -49,13 +53,67 @@ function messageFor(status: number, body: unknown, custom?: StatusMessages): str
   return `Lỗi máy chủ (${status}).`;
 }
 
-async function request<T>(path: string, init?: RequestInit, messages?: StatusMessages): Promise<T> {
-  let res: Response;
+/** `init` with the device's token, when it has one (the backend is locked). */
+function withAuth(init?: RequestInit): RequestInit {
+  const token = authToken();
+  if (!token) return init ?? {};
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  return { ...init, headers };
+}
+
+const SLEEPY_BACKEND = isSleepyBackend(API_URL);
+/** Waits `ms`, or less when the call is cancelled meanwhile. */
+function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+/**
+ * fetch() to the backend with the token; a 401 (outside signing in) opens the password screen.
+ * Against a backend that sleeps (Render), a slow call shows "Đang đánh thức máy chủ…", and reads
+ * (GET) that fail or get 502-504 are tried again for up to WAKE_TIMEOUT_MS. Writes are not: one
+ * might already have happened.
+ */
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const retry = SLEEPY_BACKEND && ["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase());
+  const deadline = Date.now() + WAKE_TIMEOUT_MS;
+  const done = SLEEPY_BACKEND ? watchCall() : () => {};
   try {
-    res = await fetch(`${API_URL}${path}`, init);
-  } catch {
-    throw new ApiError(OFFLINE_MESSAGE, 0);
+    for (let attempt = 0; ; attempt++) {
+      // A cancelled call (the page moved on) is never tried again.
+      const again = () => retry && Date.now() + retryDelay(attempt) < deadline && !init?.signal?.aborted;
+      let res: Response;
+      try {
+        res = await fetch(`${API_URL}${path}`, withAuth(init));
+      } catch {
+        if (again()) {
+          await pause(retryDelay(attempt), init?.signal);
+          continue;
+        }
+        throw new ApiError(OFFLINE_MESSAGE, 0);
+      }
+      if (WAKING_STATUSES.has(res.status) && again()) {
+        await pause(retryDelay(attempt), init?.signal);
+        continue;
+      }
+      if (res.status === 401 && !path.startsWith("/auth/")) signInNeeded();
+      return res;
+    }
+  } finally {
+    done();
   }
+}
+
+async function request<T>(path: string, init?: RequestInit, messages?: StatusMessages): Promise<T> {
+  const res = await send(path, init);
   if (res.status === 204) return undefined as T;
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(messageFor(res.status, body, messages), res.status);
@@ -182,13 +240,16 @@ export function uploadTrack(
     form.append("file", file);
 
     xhr.open("POST", `${API_URL}/tracks`);
+    const token = authToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.responseType = "json";
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress?.(event.loaded / event.total);
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response as UploadedTrack);
-      else reject(new ApiError(messageFor(xhr.status, xhr.response), xhr.status));
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(xhr.response as UploadedTrack);
+      if (xhr.status === 401) signInNeeded();
+      reject(new ApiError(messageFor(xhr.status, xhr.response), xhr.status));
     };
     xhr.onerror = () => reject(new ApiError(OFFLINE_MESSAGE, 0));
     xhr.send(form);
@@ -391,6 +452,55 @@ export const recordListening = (trackId: number, seconds: number, keepalive = fa
     keepalive,
   });
 
+// --- Dictation results ---------------------------------------------------------
+
+/** How one transcript line went in dictation; lines never typed are left out. */
+export interface DictationLineResult {
+  position: number;
+  attempts: number;
+  lastScore: number;
+  bestScore: number;
+}
+
+export interface TrackDictation {
+  trackId: number;
+  lines: number;
+  /** Lines typed at least once. */
+  done: number;
+  /** Lines whose last try was not perfect (their place in the transcript, from 0). */
+  weak: number[];
+  results: DictationLineResult[];
+}
+
+export interface DictationProgress {
+  trackId: number;
+  lines: number;
+  done: number;
+  weak: number;
+}
+
+export interface DictationStats {
+  today: string;
+  todayLines: number;
+  weekLines: number;
+  totalLines: number;
+  averageScore: number | null;
+  days: { day: string; lines: number; averageScore: number | null }[];
+  hardest: (DictationProgress & { title: string })[];
+}
+
+export const getTrackDictation = (trackId: number) =>
+  request<TrackDictation>(`/tracks/${trackId}/dictation`, { cache: "no-store" });
+
+/** `score`: share of the line's words (0-100) typed right without a hint or the answer. */
+export const recordDictation = (trackId: number, position: number, score: number) =>
+  request<void>(`/tracks/${trackId}/dictation`, json("POST", { position, score, day: localDay() }));
+
+export const listDictationProgress = () => request<DictationProgress[]>("/dictation/progress", { cache: "no-store" });
+
+export const getDictationStats = () =>
+  request<DictationStats>(`/dictation/stats?today=${localDay()}`, { cache: "no-store" });
+
 // --- Vocabulary (flashcards) -------------------------------------------------
 
 export interface Deck {
@@ -423,6 +533,8 @@ export interface Card extends CardFields {
   trackId: number | null;
   clipStartSec: number | null;
   clipEndSec: number | null;
+  /** The API route that plays the card's track (signed when the backend is locked); older backends leave it out. */
+  audioUrl?: string | null;
   ease: number;
   intervalDays: number;
   repetitions: number;
@@ -444,6 +556,8 @@ export interface ReviewQueue {
   dueCount: number;
   newCount: number;
   newTotal: number;
+  /** Cards answered at least once today (older backends leave it out). */
+  reviewedToday?: number;
   cards: ReviewQueueCard[];
 }
 
@@ -507,8 +621,32 @@ export const importDeckCsv = (deckId: number, csv: string) =>
     400: "File không có thẻ nào (cần ít nhất cột từ).",
   });
 
-/** Plain link: the server answers with a CSV attachment. */
-export const deckExportUrl = (deckId: number) => `${API_URL}/decks/${deckId}/export`;
+/**
+ * The deck as a CSV file, with its name from the server (Content-Disposition). Fetched rather than
+ * linked: a link would not carry the token of a locked backend.
+ */
+export async function exportDeck(deckId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
+  const res = await send(`/decks/${deckId}/export`, { cache: "no-store" });
+  if (!res.ok) throw new ApiError(messageFor(res.status, await res.json().catch(() => null)), res.status);
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const fileName = encoded ? decodeURIComponent(encoded) : `${fallbackName}.csv`;
+  return { blob: await res.blob(), fileName };
+}
+
+// --- Signing in to a locked backend ---------------------------------------------------
+
+export interface LoginResult {
+  accessToken: string;
+  expiresIn: number;
+}
+
+export const login = (password: string) =>
+  request<LoginResult>("/auth/login", json("POST", { password }), {
+    401: "Sai mật khẩu.",
+    429: "Thử sai nhiều lần quá: đợi khoảng 10 phút rồi thử lại.",
+    400: "Backend này không đặt mật khẩu (APP_PASSWORD).",
+  });
 
 /** What the dictionary knows about a word (GET /dictionary). */
 export interface WordInfo {
@@ -531,3 +669,28 @@ export const lookupWord = (word: string, context = "", signal?: AbortSignal) =>
     { signal },
     { 404: "Không tìm thấy từ này trong từ điển.", 400: "Chỉ tra được từ hoặc cụm từ tiếng Anh." },
   );
+
+/** Starts a sleeping backend (Render) as soon as the app opens; GET / needs no password. */
+export async function wakeServer(): Promise<void> {
+  try {
+    await send("/", { cache: "no-store" });
+  } catch {
+    // Offline: the page's own calls say so.
+  }
+}
+
+// --- Search ---------------------------------------------------------------------
+
+/** A transcript line containing the words searched for. */
+export interface TranscriptMatch {
+  trackId: number;
+  title: string;
+  position: number;
+  speaker: string | null;
+  text: string;
+  /** null until the line is synced with the audio. */
+  startSec: number | null;
+}
+
+export const searchTranscripts = (query: string, signal?: AbortSignal) =>
+  request<TranscriptMatch[]>(`/transcripts/search?q=${encodeURIComponent(query)}`, { cache: "no-store", signal });

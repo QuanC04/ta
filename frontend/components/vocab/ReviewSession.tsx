@@ -5,7 +5,7 @@ import { hasClip, useClipPlayer } from "@/hooks/useClipPlayer";
 import { ApiError, getReviewQueue, type Rating, type ReviewQueue, type ReviewQueueCard, reviewCard } from "@/lib/api";
 import { REVIEW_SHORTCUTS } from "@/lib/shortcuts";
 import { speak } from "@/lib/speech";
-import { formatInterval, RATING_LABELS, RATING_ORDER, RELEARN_PREVIEW } from "@/lib/vocab";
+import { formatInterval, RATING_LABELS, RATING_ORDER, RELEARN_PREVIEW, sameWord } from "@/lib/vocab";
 import { BackLink } from "../ui/BackLink";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -13,7 +13,16 @@ import { ButtonLink } from "../ui/ButtonLink";
 import { Card } from "../ui/Card";
 import { Kbd } from "../ui/Kbd";
 import { Notice } from "../ui/Notice";
+import { SegmentedControl } from "../ui/SegmentedControl";
+import { EarPrompt } from "./EarPrompt";
 import { SpeakButton } from "./SpeakButton";
+
+/** look: see the word, recall its meaning. ear: hear it (its sentence, or the browser's voice), type it. */
+type ReviewMode = "look" | "ear";
+const MODES: [ReviewMode, string][] = [
+  ["look", "Nhìn từ"],
+  ["ear", "Nghe & gõ"],
+];
 
 /** Forgot = clay, hard = honey, good = solid peach (the usual answer), easy = sage. */
 const RATING_STYLES: Record<Rating, string> = {
@@ -59,6 +68,11 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
   const [error, setError] = useState<string | null>(null);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [version, setVersion] = useState(0);
+  const [mode, setMode] = useState<ReviewMode>("look");
+  /** What was typed by ear for the card on screen, once checked. */
+  const [answer, setAnswer] = useState<{ typed: string; right: boolean } | null>(null);
+  /** The card (by place in the queue) that already played by itself, by ear. */
+  const heardFor = useRef<number | null>(null);
   const clip = useClipPlayer();
   const backHref = deckId ? `/vocab/${deckId}` : "/vocab";
 
@@ -71,6 +85,8 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
         setQueue(cards);
         setIndex(0);
         setRevealed(false);
+        setAnswer(null);
+        heardFor.current = null;
       },
       (e: unknown) => !cancelled && setError(e instanceof ApiError ? e.message : "Có lỗi xảy ra."),
     );
@@ -82,13 +98,28 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
   const card = queue[index] as ReviewQueueCard | undefined;
   const reviewed = Object.values(counts).reduce((a, b) => a + b, 0);
 
-  // Read the new word aloud when it appears, if asked to.
+  // Read the new word aloud when it appears, if asked to (by ear, the card plays itself below).
   const spokenFor = useRef<number | null>(null);
   useEffect(() => {
-    if (!autoSpeak || !card || spokenFor.current === index) return;
+    if (!autoSpeak || mode !== "look" || !card || spokenFor.current === index) return;
     spokenFor.current = index;
     speak(card.word);
-  }, [autoSpeak, card, index]);
+  }, [autoSpeak, mode, card, index]);
+
+  /** By ear: the card's sentence from its track, else the word in the browser's voice. */
+  const listen = useCallback(() => {
+    if (!card) return;
+    if (hasClip(card)) clip.toggle(card);
+    else speak(card.word);
+  }, [card, clip]);
+
+  // By ear, each new card plays once by itself.
+  useEffect(() => {
+    if (mode !== "ear" || !card || revealed || heardFor.current === index) return;
+    heardFor.current = index;
+    if (hasClip(card)) clip.play(card);
+    else speak(card.word);
+  }, [mode, card, index, revealed, clip]);
 
   const reveal = useCallback(() => setRevealed(true), []);
 
@@ -105,6 +136,7 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
         if (rating === "again") setQueue((q) => [...q, { ...updated, preview: RELEARN_PREVIEW }]);
         setIndex((i) => i + 1);
         setRevealed(false);
+        setAnswer(null);
       } catch (e) {
         setError(e instanceof ApiError ? e.message : "Không lưu được câu trả lời.");
       } finally {
@@ -203,10 +235,16 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
   }
 
   const isNew = card.dueDay === null && card.repetitions === 0 && card.lapses === 0;
+  const byEar = mode === "ear" && !revealed;
+  /** By ear, the answer to pick when the word was typed right, or not. */
+  const suggested: Rating | null = mode === "ear" && revealed ? (answer?.right ? "good" : "again") : null;
 
   return (
     <div className="flex flex-col gap-4">
       {header}
+      <div className="flex justify-center">
+        <SegmentedControl label="Cách ôn" value={mode} options={MODES} onChange={setMode} />
+      </div>
       <div className="h-2 overflow-hidden rounded-full bg-sunken shadow-well">
         <div className="h-full rounded-full bg-accent" style={{ width: `${(index / total) * 100}%` }} />
       </div>
@@ -217,17 +255,47 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
           {isNew && <Badge tone="success">mới</Badge>}
           {card.lapses > 0 && <Badge tone="honey">đã quên {card.lapses} lần</Badge>}
         </p>
-        <p className="flex items-center gap-2 font-heading text-5xl font-semibold tracking-tight">
-          {card.word}
-          <SpeakButton text={card.word} className="text-2xl" />
-        </p>
-        {hasClip(card) && (
-          <Button size="sm" pill onClick={() => clip.toggle(card)}>
-            {clip.playingId === card.id ? "■ Dừng" : "▶ Nghe câu gốc (C)"}
-          </Button>
+        {byEar ? (
+          <EarPrompt
+            key={index}
+            card={card}
+            hasClip={hasClip(card)}
+            playing={clip.playingId === card.id}
+            onListen={listen}
+            onAnswer={(typed) => {
+              setAnswer({ typed, right: sameWord(typed, card.word) });
+              reveal();
+            }}
+            onGiveUp={reveal}
+          />
+        ) : (
+          <>
+            <p className="flex items-center gap-2 font-heading text-5xl font-semibold tracking-tight">
+              {card.word}
+              <SpeakButton text={card.word} className="text-2xl" />
+            </p>
+            {hasClip(card) && (
+              <Button size="sm" pill onClick={() => clip.toggle(card)}>
+                {clip.playingId === card.id ? "■ Dừng" : "▶ Nghe câu gốc (C)"}
+              </Button>
+            )}
+          </>
+        )}
+        {mode === "ear" && revealed && (
+          <Notice tone={answer?.right ? "success" : "danger"} className="animate-fade-in">
+            {answer === null ? (
+              "Chưa nghe ra từ này: nên chọn Quên để gặp lại sớm."
+            ) : answer.right ? (
+              <b>Đúng rồi!</b>
+            ) : (
+              <>
+                Bạn gõ “<b>{answer.typed.trim()}</b>”, đáp án là “<b>{card.word}</b>”.
+              </>
+            )}
+          </Notice>
         )}
 
-        {revealed ? (
+        {byEar ? null : revealed ? (
           <div className="flex w-full animate-fade-in flex-col items-center gap-2 border-t border-dashed border-line pt-4">
             {(card.phonetic || card.partOfSpeech) && (
               <p className="flex flex-wrap items-center justify-center gap-2 text-ink-muted">
@@ -267,7 +335,7 @@ export function ReviewSession({ deckId }: { deckId?: number }) {
               type="button"
               disabled={busy}
               onClick={() => void rate(r)}
-              className={`lift flex flex-col items-center gap-0.5 rounded-control border py-2.5 shadow-soft disabled:cursor-not-allowed disabled:opacity-50 ${RATING_STYLES[r]}`}
+              className={`lift flex flex-col items-center gap-0.5 rounded-control border py-2.5 shadow-soft disabled:cursor-not-allowed disabled:opacity-50 ${RATING_STYLES[r]} ${suggested === r ? "ring-2 ring-ink/40 ring-offset-2 ring-offset-canvas" : ""}`}
             >
               <span className="font-bold">
                 {RATING_LABELS[r]} <span className="font-mono text-xs font-semibold">{i + 1}</span>

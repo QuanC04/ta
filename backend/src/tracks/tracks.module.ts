@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { diskStorage } from 'multer';
 import type { Env } from '../config/env.js';
+import { AudioLinksModule } from '../auth/audio-links.module.js';
 import { AudioStoreModule } from '../storage/audio-store.module.js';
 import { TracksController } from './tracks.controller.js';
 import { TracksRepository } from './tracks.repository.js';
@@ -19,6 +20,7 @@ export const INCOMING_DIR = '.incoming';
 @Module({
   imports: [
     AudioStoreModule,
+    AudioLinksModule,
     MulterModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => {

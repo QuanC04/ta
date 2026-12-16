@@ -5,13 +5,15 @@ import {
   NotFoundException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
+import type { StorageDisk } from '@nestjs/storage';
 import { unlink } from 'node:fs/promises';
 import type { Track } from '../db/schema.js';
 import { MYSQL_MISSING_PARENT, mysqlErrorCode } from '../db/errors.js';
+import { AudioLinks } from '../auth/audio-links.js';
 import { AudioStore } from '../storage/audio-store.js';
 import { sha256File } from './file-hash.js';
 import { fileLooksLikeMp3, titleFromFileName } from './mp3.js';
-import { audioUrlOf, type TrackResponse, toTrackResponse } from './track.response.js';
+import { type TrackResponse, toTrackResponse } from './track.response.js';
 import { TracksRepository } from './tracks.repository.js';
 import type { CreateTrack, UpdateProgress, UpdateTrack } from './tracks.schemas.js';
 
@@ -36,8 +38,8 @@ export interface DuplicateTrack extends TrackResponse {
   moved: boolean;
 }
 
-/** Where the browser gets a track's MP3: a signed bucket link, or the API's own audio route. */
-export type AudioSource = { url: string } | { key: string };
+/** Where the browser gets a track's MP3: a signed bucket link, or the API's own audio route (from `disk`). */
+export type AudioSource = { url: string } | { key: string; disk: StorageDisk };
 
 @Injectable()
 export class TracksService {
@@ -46,15 +48,23 @@ export class TracksService {
   constructor(
     private readonly tracks: TracksRepository,
     private readonly audio: AudioStore,
+    private readonly links: AudioLinks,
   ) {}
+
+  private readonly response = (track: Track): TrackResponse => toTrackResponse(track, this.links.path(track.id));
+
+  /** False for a link to the audio route that is not one AudioLinks signed for this track (when locked). */
+  audioLinkValid(id: number, exp: string | undefined, sig: string | undefined): boolean {
+    return this.links.verify(id, exp, sig);
+  }
 
   async findAll(): Promise<TrackResponse[]> {
     const rows = await this.tracks.findAll();
-    return rows.map(toTrackResponse);
+    return rows.map(this.response);
   }
 
   async findOne(id: number): Promise<TrackResponse> {
-    return toTrackResponse(await this.require(id));
+    return this.response(await this.require(id));
   }
 
   /**
@@ -74,7 +84,7 @@ export class TracksService {
         const moved = options.folderId !== undefined && existing.folderId === null;
         if (moved) await this.tracks.update(existing.id, { folderId: options.folderId });
         this.logger.log(`"${file.originalname}" is already track ${existing.id}: not stored again`);
-        return { ...toTrackResponse(moved ? { ...existing, folderId: options.folderId ?? null } : existing), duplicate: true, moved };
+        return { ...this.response(moved ? { ...existing, folderId: options.folderId ?? null } : existing), duplicate: true, moved };
       }
 
       await this.audio.save(file.filename, file.path, file.size);
@@ -87,7 +97,7 @@ export class TracksService {
           sha256,
           folderId: options.folderId ?? null,
         });
-        return toTrackResponse(row);
+        return this.response(row);
       } catch (error) {
         await this.removeAudio(file.filename);
         throw error;
@@ -132,13 +142,13 @@ export class TracksService {
   async audioSource(id: number): Promise<AudioSource> {
     const row = await this.require(id);
     const url = await this.audio.link(row.fileName);
-    return url ? { url } : { key: row.fileName };
+    return url ? { url } : { key: row.fileName, disk: await this.audio.diskFor(row.fileName) };
   }
 
   /** A URL the frontend can fetch() the MP3 from: the signed bucket link, or the API's audio route. */
   async audioLink(id: number): Promise<{ url: string }> {
     const source = await this.audioSource(id);
-    return { url: 'url' in source ? source.url : audioUrlOf(id) };
+    return { url: 'url' in source ? source.url : this.links.path(id) };
   }
 
   /** Runs `use` with the track's MP3 as a file on this machine (a temporary copy when it is in R2). */

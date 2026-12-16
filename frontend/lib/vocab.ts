@@ -118,3 +118,22 @@ export function missingFromLookup(card: CardFields, info: WordInfo): Partial<Rec
 
 /** True when a lookup could still add something to the card. */
 export const lacksLookupFields = (card: CardFields) => LOOKUP_FIELDS.some((key) => card[key].trim() === "");
+
+/** A word as compared when typed by ear: any case, curly or straight apostrophes, no end punctuation. */
+const comparable = (word: string) =>
+  normalizeWord(word)
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
+
+/** Whether what was typed by ear is the card's word. */
+export const sameWord = (typed: string, word: string) => comparable(typed) !== "" && comparable(typed) === comparable(word);
+
+/** The example with the word blanked out ("I'd like a _____ ticket."), or null when it does not contain it. */
+export function clozeOf(example: string, word: string): string | null {
+  const escaped = normalizeWord(word).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!escaped || !example.trim()) return null;
+  const pattern = new RegExp(`(^|[^\\p{L}])${escaped}(?=$|[^\\p{L}])`, "giu");
+  if (!pattern.test(example)) return null;
+  return example.replace(pattern, (_, before: string) => `${before}_____`);
+}

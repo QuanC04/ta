@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Put } from '@nestjs/common';
-import { idSchema, type SaveTranscript, saveTranscriptSchema } from './transcripts.schemas.js';
+import { Body, Controller, Delete, Get, HttpCode, Param, Put, Query } from '@nestjs/common';
+import { idSchema, type SaveTranscript, saveTranscriptSchema, searchQuerySchema } from './transcripts.schemas.js';
 import { TranscriptsService } from './transcripts.service.js';
 
 @Controller()
@@ -9,6 +9,11 @@ export class TranscriptsController {
   @Get('transcripts')
   summaries() {
     return this.transcripts.summaries();
+  }
+
+  @Get('transcripts/search')
+  search(@Query('q', { schema: searchQuerySchema }) q: string) {
+    return this.transcripts.search(q);
   }
 
   @Get('tracks/:trackId/transcript')

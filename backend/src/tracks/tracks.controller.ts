@@ -7,14 +7,17 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   Res,
   StreamableFile,
+  UnauthorizedException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { Public } from '@nestjs/authentication';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { serveFile, StorageDisk } from '@nestjs/storage';
+import { serveFile } from '@nestjs/storage';
 import type { Request, Response } from 'express';
 import { AUDIO_CACHE_CONTROL, AUDIO_LINK_CACHE_CONTROL } from '../storage/audio-store.js';
 import { TracksService } from './tracks.service.js';
@@ -30,10 +33,7 @@ import {
 
 @Controller('tracks')
 export class TracksController {
-  constructor(
-    private readonly tracks: TracksService,
-    private readonly disk: StorageDisk,
-  ) {}
+  constructor(private readonly tracks: TracksService) {}
 
   @Get()
   findAll() {
@@ -86,12 +86,17 @@ export class TracksController {
    * Plays the MP3. From R2: a redirect to a signed link, so the browser downloads from the bucket
    * itself. From a local disk: the bytes, with Range requests (206) for the <audio> element to seek.
    */
+  // An <audio> element sends no token: the link carries a signature instead (AudioLinks).
+  @Public()
   @Get(':id/audio')
   async audio(
     @Param('id', { schema: trackIdSchema }) id: number,
+    @Query('exp') exp: string | undefined,
+    @Query('sig') sig: string | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile | undefined> {
+    if (!this.tracks.audioLinkValid(id, exp, sig)) throw new UnauthorizedException('This audio link has expired or is not valid');
     const source = await this.tracks.audioSource(id);
     if ('url' in source) {
       res.status(302);
@@ -99,7 +104,7 @@ export class TracksController {
       res.setHeader('Cache-Control', AUDIO_LINK_CACHE_CONTROL);
       return undefined;
     }
-    return serveFile(this.disk, source.key, { req, res, disposition: 'inline', cacheControl: AUDIO_CACHE_CONTROL });
+    return serveFile(source.disk, source.key, { req, res, disposition: 'inline', cacheControl: AUDIO_CACHE_CONTROL });
   }
 
   /**

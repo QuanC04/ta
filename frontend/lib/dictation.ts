@@ -1,5 +1,7 @@
 /** Word-by-word comparison of what the learner typed with the transcript line. */
 
+import type { DictationLineResult, TrackDictation } from "./api";
+
 /** `index` is the word's place in the line (as listed by `expectedWords`). */
 export type WordResult =
   | { kind: "ok"; word: string; index: number }
@@ -92,4 +94,36 @@ export function firstMistake(result: DictationResult): number {
 /** Every word typed right, nothing extra. */
 export function isPerfect(result: DictationResult): boolean {
   return result.total > 0 && result.correct === result.total && result.words.every((w) => w.kind === "ok");
+}
+
+/**
+ * The line's score as saved: the share of its words typed right without help. A word opened
+ * by a hint never counts; once the answer was shown, only the words typed right before count.
+ */
+export function ownScore(
+  wordCount: number,
+  correct: ReadonlySet<number>,
+  hinted: ReadonlySet<number>,
+  beforeAnswer: ReadonlySet<number> | null,
+): number {
+  if (wordCount === 0) return 100;
+  const known = beforeAnswer ?? correct;
+  let own = 0;
+  for (let i = 0; i < wordCount; i++) if (known.has(i) && !hinted.has(i)) own++;
+  return Math.round((own / wordCount) * 100);
+}
+
+/** `results` after one more try at a line, as the server will count it (the last try decides). */
+export function withAttempt(results: TrackDictation, position: number, score: number): TrackDictation {
+  const old = results.results.find((r) => r.position === position);
+  const line: DictationLineResult = old
+    ? { position, attempts: old.attempts + 1, lastScore: score, bestScore: Math.max(old.bestScore, score) }
+    : { position, attempts: 1, lastScore: score, bestScore: score };
+  const lines = [...results.results.filter((r) => r.position !== position), line].sort((a, b) => a.position - b.position);
+  return {
+    ...results,
+    done: lines.length,
+    weak: lines.filter((r) => r.lastScore < 100).map((r) => r.position),
+    results: lines,
+  };
 }

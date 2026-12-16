@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Geist_Mono, Nunito } from "next/font/google";
 import { Suspense } from "react";
+import { SignInGate } from "@/components/auth/SignInGate";
+import { ServerWakeBanner } from "@/components/layout/ServerWakeBanner";
 import { AppNav } from "@/components/nav/AppNav";
 import { NavTabs } from "@/components/nav/NavTabs";
 import { ToastProvider } from "@/components/toast/ToastProvider";
@@ -54,7 +56,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<NavTabs active={null} />}>
           <AppNav />
         </Suspense>
+        <ServerWakeBanner />
         <ToastProvider>{children}</ToastProvider>
+        {/* Opens over the page when a locked backend asks for its password. */}
+        <SignInGate />
       </body>
     </html>
   );

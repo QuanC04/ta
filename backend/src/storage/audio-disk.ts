@@ -14,6 +14,17 @@ export function usesR2(settings: Partial<AudioDiskSettings>): boolean {
 }
 
 /**
+ * The MP3s still on this machine when they live in R2: the ones uploaded before the bucket was set
+ * up, until scripts/update.ps1 copies them (or for good, if it never ran). null without R2.
+ */
+export function createLocalCopyDisk(settings: AudioDiskSettings): LocalDisk | null {
+  if (!usesR2(settings)) return null;
+  const root = resolve(process.cwd(), settings.UPLOAD_DIR);
+  mkdirSync(root, { recursive: true });
+  return new LocalDisk({ root: realpathSync.native(root) });
+}
+
+/**
  * Where the MP3s live: the Cloudflare R2 bucket when it is configured, otherwise UPLOAD_DIR
  * (relative to backend/) on this machine. Keys are the tracks' `fileName`s in both.
  */

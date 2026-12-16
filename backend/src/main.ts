@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -14,9 +15,14 @@ async function bootstrap() {
   configureApp(app);
   app.enableCors({
     origin: config.get('CORS_ORIGIN', { infer: true }).split(',').map((origin) => origin.trim()),
-    exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'],
+    // Content-Disposition: the CSV export's file name, read by fetch() on another origin.
+    exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'Content-Disposition'],
   });
   app.enableShutdownHooks();
+
+  if (!config.get('APP_PASSWORD', { infer: true })) {
+    new Logger('Auth').warn('APP_PASSWORD is not set: every route is open to anyone who can reach this server');
+  }
 
   await app.listen(config.get('PORT', { infer: true }));
 }

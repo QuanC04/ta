@@ -138,7 +138,7 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
 
       {hasLines && mode === "dictation" && (
         <div className="min-h-0 overflow-y-auto">
-          <DictationPanel key={trackId} lines={lines} startIndex={Math.max(0, current)} playRange={playRange} />
+          <DictationPanel key={trackId} trackId={trackId} lines={lines} startIndex={Math.max(0, current)} playRange={playRange} />
         </div>
       )}
 

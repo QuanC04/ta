@@ -1,11 +1,22 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { MYSQL_MISSING_PARENT, mysqlErrorCode } from '../db/errors.js';
 import { TranscriptsRepository } from './transcripts.repository.js';
-import type { SaveTranscript, TranscriptResponse, TranscriptSummary } from './transcripts.schemas.js';
+import {
+  type SaveTranscript,
+  SEARCH_LIMIT,
+  type TranscriptMatch,
+  type TranscriptResponse,
+  type TranscriptSummary,
+} from './transcripts.schemas.js';
 
 @Injectable()
 export class TranscriptsService {
   constructor(private readonly transcripts: TranscriptsRepository) {}
+
+  /** Lines of every transcript that contain `text`, at most SEARCH_LIMIT. */
+  search(text: string): Promise<TranscriptMatch[]> {
+    return this.transcripts.search(text, SEARCH_LIMIT);
+  }
 
   summaries(): Promise<TranscriptSummary[]> {
     return this.transcripts.summaries();

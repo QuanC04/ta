@@ -188,6 +188,16 @@ export class VocabRepository {
     return Number(row?.n ?? 0);
   }
 
+  /** Cards answered at least once today (in one deck, or all). */
+  async reviewedOn(today: string, deckId?: number): Promise<number> {
+    const [row] = await this.db
+      .select({ n: countDistinct(reviews.cardId) })
+      .from(reviews)
+      .innerJoin(cards, eq(cards.id, reviews.cardId))
+      .where(and(eq(reviews.day, today), deckId === undefined ? undefined : eq(cards.deckId, deckId)));
+    return Number(row?.n ?? 0);
+  }
+
   /** Saves the new schedule and the answer together. */
   async applyReview(
     id: number,
