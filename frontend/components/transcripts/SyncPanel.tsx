@@ -7,7 +7,7 @@ import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { applyAlignment, estimatedAlignSeconds, sameTexts } from "@/lib/align";
 import { type AlignResult, alignTranscript, type TranscriptLine } from "@/lib/api";
 import { formatDuration, formatPreciseTime, formatRate } from "@/lib/format";
-import { RATE_STEP, SEEK_SMALL_SEC, SYNC_NUDGE_SEC, SYNC_REACTION_SEC, SYNC_SHORTCUTS } from "@/lib/shortcuts";
+import { CTRL_REWIND_SEC, RATE_STEP, SEEK_SMALL_SEC, SYNC_NUDGE_SEC, SYNC_REACTION_SEC, SYNC_SHORTCUTS } from "@/lib/shortcuts";
 import { lineAt, withLineEnds } from "@/lib/transcript";
 import { touchTarget } from "../ui/touch-styles";
 import { AutoAlignBar } from "./AutoAlignBar";
@@ -97,7 +97,7 @@ export function SyncPanel({ trackId, src, lines, onChange, onDuration }: SyncPan
   };
 
   useKeyboardShortcuts({
-    onCtrlTap: () => actions.seekBy(-SEEK_SMALL_SEC),
+    onCtrlTap: () => actions.seekBy(-CTRL_REWIND_SEC),
     onKey: (key) => {
       switch (key) {
         case "Enter":

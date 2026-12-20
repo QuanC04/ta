@@ -1,5 +1,5 @@
 import { cx } from "@/lib/cx";
-import { maskWord } from "@/lib/dictation";
+import { type DictationResult, maskWord } from "@/lib/dictation";
 
 type WordState = "correct" | "hinted" | "shown" | "hidden";
 
@@ -12,25 +12,32 @@ const STYLES: Record<WordState, string> = {
 };
 
 interface MaskedLineProps {
-  words: readonly string[];
-  /** Places of the words typed right so far. */
-  correct: ReadonlySet<number>;
+  comparison: DictationResult;
+  checked: boolean;
   /** Places of the words opened with a hint. */
   hinted: ReadonlySet<number>;
   /** Show every word (the answer). */
   showAll: boolean;
 }
 
-/** The line as "*** ****": one box per word, so the learner sees how many words to type. */
-export function MaskedLine({ words, correct, hinted, showAll }: MaskedLineProps) {
+/** Before checking, explicit hints reveal only the requested words, never the gaps. */
+export function MaskedLine({ comparison, checked, hinted, showAll }: MaskedLineProps) {
   return (
-    <p className="flex flex-wrap gap-x-1.5 gap-y-2 rounded-control bg-sunken px-3 py-3 text-lg leading-snug shadow-well">
-      {words.map((word, i) => {
-        const state: WordState = correct.has(i) ? "correct" : hinted.has(i) ? "hinted" : showAll ? "shown" : "hidden";
+    <p className="flex flex-wrap gap-x-1 gap-y-2 rounded-control bg-sunken p-3 text-lg leading-snug wrap-anywhere shadow-well">
+      {!checked && <b className="self-center text-sm">{showAll ? "Đáp án:" : "Gợi ý:"}</b>}
+      {comparison.words.map((entry, i) => {
+        if (entry.kind === "extra") {
+          return checked && <s key={i} className="text-danger-strong" title="Từ thừa">{entry.typed}</s>;
+        }
+        const hint = hinted.has(entry.index);
+        if (!checked && !showAll && !hint) return null;
+        const state: WordState = hint ? "hinted" : checked && entry.kind === "ok" ? "correct" : showAll ? "shown" : "hidden";
         return (
-          // The key changes with the state, so a word fades in when it is revealed.
-          <span key={`${i}-${state}`} className={cx("rounded-md px-1", STYLES[state])}>
-            {state === "hidden" ? maskWord(word) : word}
+          <span key={i}>
+            {checked && entry.kind === "wrong" && <s className="mr-1 text-danger-strong" title="Từ sai">{entry.typed}</s>}
+            <span className={cx("rounded-md px-0.5", STYLES[state])}>
+              {state === "hidden" ? maskWord(entry.word) : entry.word}
+            </span>
           </span>
         );
       })}

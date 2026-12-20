@@ -83,34 +83,24 @@ export function maskWord(word: string): string {
   return word.replace(/[A-Za-z0-9\u00C0-\u024F]/g, "*");
 }
 
-/**
- * Where the check stops: the place in `result.words` of the first entry that is not right
- * (a wrong, missing or extra word), or -1 when there is none.
- */
-export function firstMistake(result: DictationResult): number {
-  return result.words.findIndex((w) => w.kind !== "ok");
-}
-
 /** Every word typed right, nothing extra. */
 export function isPerfect(result: DictationResult): boolean {
   return result.total > 0 && result.correct === result.total && result.words.every((w) => w.kind === "ok");
 }
 
 /**
- * The line's score as saved: the share of its words typed right without help. A word opened
+ * Count words typed right without help before combining parts of a saved line. A word opened
  * by a hint never counts; once the answer was shown, only the words typed right before count.
  */
-export function ownScore(
-  wordCount: number,
+export function ownWordCount(
   correct: ReadonlySet<number>,
   hinted: ReadonlySet<number>,
   beforeAnswer: ReadonlySet<number> | null,
 ): number {
-  if (wordCount === 0) return 100;
   const known = beforeAnswer ?? correct;
   let own = 0;
-  for (let i = 0; i < wordCount; i++) if (known.has(i) && !hinted.has(i)) own++;
-  return Math.round((own / wordCount) * 100);
+  for (const i of known) if (!hinted.has(i)) own++;
+  return own;
 }
 
 /** `results` after one more try at a line, as the server will count it (the last try decides). */

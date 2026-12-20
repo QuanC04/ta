@@ -7,3 +7,6 @@ export const lookupQuerySchema = z.object({
   context: z.string().trim().max(500).default(''),
 });
 export type LookupQuery = z.infer<typeof lookupQuerySchema>;
+
+export const translateSchema = z.object({ text: z.string().trim().min(1).max(5000) });
+export type TranslateInput = z.infer<typeof translateSchema>;

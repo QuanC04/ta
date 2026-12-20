@@ -5,14 +5,11 @@ import type { DocumentSegment, HeardWord, TranscriptLine } from "./api";
 /** Speaking speed used to guess which MP3 a block of text belongs to. */
 export const WORDS_PER_MINUTE = 150;
 
-/**
- * Dictation lines are short enough to type after one hearing (like dailydictation.com):
- * shorter pieces are joined to the next one, longer sentences are cut at a comma.
- */
+/** Keep complete short sentences; aim for one breath per part of a longer sentence. */
 export const DICTATION_MIN_WORDS = 3;
-export const DICTATION_MAX_WORDS = 20;
-/** A long sentence is only cut where both parts keep at least this many words. */
-export const DICTATION_MIN_PART_WORDS = 5;
+export const DICTATION_MAX_WORDS = 12;
+export const DICTATION_MIN_PART_WORDS = 4;
+const TARGET_WORDS = 8;
 
 const TIME = String.raw`(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})`;
 const CUE_TIME = new RegExp(`^\\s*${TIME}\\s*-->\\s*${TIME}`);
@@ -145,7 +142,7 @@ function fullName(speaker: string, speakers: Set<string>): string {
 /** Splits text after . ! ? when the next sentence starts with a capital or a quote. */
 export function splitSentences(text: string): string[] {
   return text
-    .split(/(?<=[.!?])\s+(?=["“'A-Z0-9])/)
+    .split(/(?<!\b(?:Mr|Mrs|Ms|Dr|Prof|St)\.)(?<=[.!?]["”’)]?)\s+(?=["“'A-Z0-9])/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -183,31 +180,54 @@ export function linesToTranscript(raw: readonly string[]): TranscriptLine[] {
 
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
 
-/** Cuts a sentence that is too long after the , ; : or dash nearest its middle, again and again. */
+const CLAUSE_START = /^(?:and|but|or|so|because|although|while|when|where|which|who|if|unless|until|before|after|since|then|that)$/i;
+const PHRASE_START = /^(?:at|by|for|from|in|into|of|on|to|with|without|about|during|around|through|over)$/i;
+const NEEDS_NEXT = /^(?:a|an|the|this|these|those|my|your|his|her|our|their|i|you|we|he|she|they|it|is|are|was|were|be|have|has|will|can|would|could|should|not|very)$/i;
+
+/** Lower costs favour a pause or the start of a clause over breaking up a phrase. */
+function breakCost(left: string, right: string): number {
+  if (/[,;:–—]["”’)]?$/.test(left) || left === "-") return 0;
+  if (NEEDS_NEXT.test(left) || CLAUSE_START.test(left) || PHRASE_START.test(left) || /^[-–—]$/.test(right)) return 48;
+  if (CLAUSE_START.test(right)) return 4;
+  if (PHRASE_START.test(right)) return 12;
+  return 24;
+}
+
+/** Choose breaks together so a good early pause does not leave a tiny fragment at the end. */
 function cutLong(sentence: string): string[] {
   const words = wordsOf(sentence);
   if (words.length <= DICTATION_MAX_WORDS) return [sentence];
-  let best = -1;
-  // Cut after words[k]: both parts must keep DICTATION_MIN_PART_WORDS words.
-  for (let k = DICTATION_MIN_PART_WORDS - 1; k < words.length - DICTATION_MIN_PART_WORDS; k++) {
-    const pause = /[,;:\u2014\u2013]$/.test(words[k]) || /^[-\u2014\u2013]$/.test(words[k]);
-    if (pause && (best < 0 || Math.abs(k + 1 - words.length / 2) < Math.abs(best + 1 - words.length / 2))) best = k;
+  const cost = new Array<number>(words.length + 1).fill(Infinity);
+  const next: number[] = [];
+  cost[words.length] = 0;
+  for (let i = words.length - DICTATION_MIN_PART_WORDS; i >= 0; i--) {
+    const limit = Math.min(i + DICTATION_MAX_WORDS, words.length);
+    for (let j = i + DICTATION_MIN_PART_WORDS; j <= limit; j++) {
+      const pause = j === words.length ? 0 : breakCost(words[j - 1], words[j]);
+      const candidate = (j - i - TARGET_WORDS) ** 2 + pause + cost[j];
+      if (candidate < cost[i]) {
+        cost[i] = candidate;
+        next[i] = j;
+      }
+    }
   }
-  if (best < 0) return [sentence];
-  return [...cutLong(words.slice(0, best + 1).join(" ")), ...cutLong(words.slice(best + 1).join(" "))];
+  const parts: string[] = [];
+  for (let i = 0; i < words.length; i = next[i]) parts.push(words.slice(i, next[i]).join(" "));
+  return parts;
 }
 
-/**
- * Text → pieces for dictation: one sentence each, long sentences cut at a comma, and very
- * short ones ("Yes." "Oh, right.") joined to the next piece (or the previous, at the end).
- */
+/** Attach short replies to a neighbour only if the combined piece still fits. */
 export function splitForDictation(text: string): string[] {
   const pieces = splitSentences(text).flatMap(cutLong);
   const joined: string[] = [];
   let carry = "";
   for (const piece of pieces) {
+    if (carry && wordCount([carry, piece]) > DICTATION_MAX_WORDS) {
+      joined.push(carry);
+      carry = "";
+    }
     const withCarry = carry ? `${carry} ${piece}` : piece;
-    if (wordsOf(piece).length < DICTATION_MIN_WORDS) {
+    if (wordsOf(withCarry).length < DICTATION_MIN_WORDS) {
       carry = withCarry;
       continue;
     }
@@ -215,10 +235,28 @@ export function splitForDictation(text: string): string[] {
     carry = "";
   }
   if (carry) {
-    if (joined.length > 0) joined[joined.length - 1] += ` ${carry}`;
+    if (joined.length > 0 && wordCount([joined[joined.length - 1], carry]) <= DICTATION_MAX_WORDS) joined[joined.length - 1] += ` ${carry}`;
     else joined.push(carry);
   }
   return joined;
+}
+
+/** Practise a saved line in parts without changing its position or guessing audio boundaries. */
+export function timedDictationParts(line: TranscriptLine, starts: readonly number[] | null): TranscriptLine[] {
+  if (!starts || line.startSec === null || line.endSec === null || starts.length !== wordsOf(line.text).length) return [line];
+  const parts = splitForDictation(line.text);
+  if (parts.length < 2) return [line];
+  const result: TranscriptLine[] = [];
+  let startSec = line.startSec;
+  let offset = 0;
+  for (const text of parts) {
+    offset += wordsOf(text).length;
+    const endSec = offset === starts.length ? line.endSec : starts[offset];
+    if (!(endSec > startSec && endSec <= line.endSec)) return [line];
+    result.push({ ...line, text, startSec, endSec });
+    startSec = endSec;
+  }
+  return result;
 }
 
 /** Splits one transcript line for dictation; only the first piece keeps the line's start. */

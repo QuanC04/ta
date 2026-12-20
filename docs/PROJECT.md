@@ -5,7 +5,7 @@
 
 ## 1. Mục tiêu
 Công cụ học tiếng Anh cá nhân, gồm 2 phần:
-- **Nghe**: tải MP3 lên, nghe và tua chính xác bằng phím tắt (bấm **Ctrl** để lùi 2 giây), lặp đoạn A-B, lời thoại (nhập từ PDF/phụ đề, khớp thời gian), nghe chép, shadowing, thống kê.
+- **Nghe**: tải MP3 lên, nghe và tua chính xác bằng phím tắt (bấm **Ctrl** để lùi 3 giây), lặp đoạn A-B, lời thoại (nhập từ PDF/phụ đề, khớp thời gian), nghe chép, shadowing, thống kê.
 - **Từ vựng**: flashcard với ôn tập ngắt quãng (SM-2), lưu từ ngay lúc nghe kèm câu gốc, nhập/xuất CSV.
 
 Ngoài phạm vi hiện tại: Nói, Đọc, Viết, Ngữ pháp (chỉ cân nhắc khi người dùng yêu cầu).
@@ -71,6 +71,7 @@ Trình duyệt ──► frontend (Next.js 16, cổng 3001)
 | POST | `/cards/:id/review` | Trả lời khi ôn `{ rating: again\|hard\|good\|easy, day }` → thẻ với lịch ôn mới |
 | GET | `/review?today=&deckId=` | Hàng đợi ôn hôm nay: thẻ đến hạn trước, rồi thẻ mới (tối đa 20 thẻ mới/ngày); mỗi thẻ kèm `preview` số ngày cho 4 câu trả lời; `reviewedToday` = số thẻ đã trả lời hôm nay (vòng mục tiêu ở trang chủ) |
 | GET | `/dictionary?word=&context=` | Tra từ (module `dictionary`) → `{ word, phonetic, partOfSpeech, meaning, example, synonyms[], source: gemini\|dictionary }`. `context` là câu chứa từ (tối đa 500 ký tự) để chọn đúng nghĩa. Không có trong từ điển nào → 404; `word` rỗng / không có chữ cái / dài quá 100 → 400 |
+| POST | `/dictionary/translate` | Dịch Anh–Việt `{ text }` (1–5000 ký tự) → `{ translation }` qua Gemini. Giữ tối đa 500 bản dịch thành công trong bộ nhớ máy chủ. Chưa đặt `GEMINI_API_KEY` → 503; dịch lỗi → 502. |
 | GET | `/alignment` | Whisper đã cài chưa (module `alignment`) → `{ installed, model, secondsPerAudioSecond }`. Dùng Workers AI thì luôn `installed: true`, `model` là id model trên Cloudflare (vd. `@cf/openai/whisper-large-v3-turbo`). `secondsPerAudioSecond`: số giây xử lý cho mỗi giây âm thanh (whisper.cpp 0,16; Workers AI 0,11), để trang ước "thường khoảng …" |
 | POST | `/tracks/:id/align` | Tự khớp thời gian bằng Whisper: `{ lines: string[], force? }` (chữ từng dòng theo thứ tự trên màn hình, chưa lưu cũng được) → `{ lines: [{ startSec, endSec, confidence }], model, heardWords, elapsedSec, cached }`. Lần đầu Whisper nghe cả bài (khoảng 0,2 giây cho mỗi giây âm thanh), các từ nghe được lưu vào `track_words` nên lần sau trả ngay; `force: true` nghe lại. 503 chưa cài Whisper, 429 hết lượt Workers AI (theo phút hoặc phần miễn phí trong ngày), 409 đang nghe bài khác, 404 bài không có / mất file MP3; trình duyệt ngắt kết nối thì dừng Whisper |
 | POST | `/tracks/:id/transcribe` | Whisper chép lời cho bài chưa có lời thoại: `{ force? }` → `{ words: [{ text, startSec, endSec }], model, elapsedSec, cached }` (từ giữ dấu câu, chữ hoa, ký hiệu `£`). Dùng chung kết quả nghe trong `track_words` và khóa một bài mỗi lúc với `/align`; frontend tự chia thành câu |
@@ -172,7 +173,7 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 
 | Phím | Chức năng |
 |---|---|
-| **Ctrl** (nhấn rồi thả, không kèm phím khác) | Lùi 2 giây — dùng được cả khi đang gõ chữ |
+| **Ctrl** (nhấn rồi thả, không kèm phím khác) | Lùi 3 giây — dùng được cả khi đang gõ chữ |
 | Space | Phát / Dừng |
 | ← / → | Lùi / Tiến 5 giây |
 | Shift + ← / → | Lùi / Tiến 2 giây |
@@ -197,7 +198,7 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 |---|---|
 | Enter | Câu đang chọn bắt đầu từ đây (lùi sẵn 0.25 giây cho kịp tay) rồi sang câu sau; ở câu cuối thì đặt mốc kết thúc |
 | Backspace | Bỏ mốc vừa đặt, quay lại câu trước và tua lùi để nghe lại |
-| Space / Ctrl / ← → | Phát–dừng / lùi 2 giây / lùi–tiến 2 giây |
+| Space / Ctrl / ← → | Phát–dừng / lùi 3 giây / lùi–tiến 2 giây |
 | ↑ / ↓ | Chọn câu trước / sau |
 | `,` / `.` | Dời mốc câu đang chọn sớm / muộn 0.1 giây |
 | P | Nghe lại câu đang chọn |
@@ -219,10 +220,10 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 
 | Phím | Chức năng |
 |---|---|
-| Enter | Kiểm tra câu: dừng ở từ sai đầu tiên và gợi ý từ đó; bấm lần nữa để sang câu sau (câu đã đúng hết thì sang luôn) |
+| Enter | Kiểm tra đoạn đang gõ: hiện từ đúng, che từ sai hoặc thiếu bằng dấu sao. Đúng hết thì có thể bấm Enter để đi tiếp |
 | Shift + Enter | Nghe lại câu |
 | Tab | Gợi ý 1 từ tiếp theo (Shift + Tab vẫn rời khỏi ô gõ) |
-| Ctrl (nhấn rồi thả) | Lùi 2 giây |
+| Ctrl (nhấn rồi thả) | Lùi 3 giây |
 
 Danh sách phím này nằm ở `DICTATION_SHORTCUTS` (`frontend/lib/shortcuts.ts`), thời gian chờ trước khi tự sang câu là `DICTATION_AUTO_NEXT_MS` (0.9 giây).
 
@@ -235,8 +236,8 @@ Ghi chú:
 
 ### Giai đoạn 1 – MVP phần Nghe
 - [x] Upload MP3 (kéo thả hoặc chọn file, có thanh tiến trình), danh sách bài, xóa bài
-- [x] Trình phát: thanh tiến trình bấm/kéo để tua, ±2s/±5s, tốc độ 0.5–2x, âm lượng
-- [x] Phím tắt đầy đủ (bảng trên), Ctrl lùi 2 giây
+- [x] Trình phát: thanh tiến trình bấm/kéo để tua, nút −5s/−3s/+2s/+5s, tốc độ 0.5–2x, âm lượng
+- [x] Phím tắt đầy đủ (bảng trên), Ctrl lùi 3 giây
 - [x] Nhớ vị trí nghe dở + tốc độ (lưu mỗi 5 giây khi phát, khi dừng và khi rời trang)
 - [x] Lặp đoạn A-B, chọn số lần lặp 1 / 3 / 5 / ∞
 - [x] Chạy với MySQL thật
@@ -278,16 +279,18 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
 - [x] Tô sáng câu đang phát, bấm câu để nhảy tới
 - [x] Tô sáng từng từ trong câu đang phát (từ đã nghe chữ đậm, từ đang nghe nền đào, phần còn lại mờ), theo thời gian từng từ Whisper nghe được (`GET /tracks/:id/word-times`). Bài chưa được Whisper nghe (lời thoại từ `.srt`, khớp tay) thì chỉ tô cả câu như trước
 - [x] Màn rộng: lời thoại nằm cạnh trình phát và luôn hiện khi cuộn
+- [x] **Đóng lời thoại / Mở lời thoại** ngay trong tab Lời thoại, nhớ lựa chọn trên thiết bị. Khi đóng, vẫn nghe bình thường và có thể chuyển thẳng sang Nghe chép hoặc Shadowing.
+- [x] **Dịch / Ẩn dịch** ở từng câu Lời thoại và đoạn Nghe chép. Chỉ gửi câu hoặc đoạn tiếng Anh được chọn khi bấm Dịch. Nghe chép tự ẩn bản dịch khi sang đoạn khác. Nếu không dịch được, có liên kết mở câu gốc trên Google Dịch.
 - [x] Chế độ tự dừng sau mỗi câu (phím T), nghe lại câu (phím P)
-- [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl vẫn lùi 2s khi đang gõ), so sánh và chấm điểm, đánh dấu từ sai / thiếu
+- [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl vẫn lùi 3s khi đang gõ), so sánh và chấm điểm, đánh dấu từ sai / thiếu
 - [x] Nghe chép kiểu dailydictation.com:
-  - Câu hiện dạng `*** ****` (mỗi từ một ô, giữ dấu câu); từ gõ đúng lộ ra ngay khi gõ.
-  - **Tab** mở 1 từ tiếp theo (màu mật ong, đếm số gợi ý).
-  - **Enter kiểm tra** theo thứ tự từ trái sang: hiện các từ đúng tới chỗ sai đầu tiên rồi dừng, phần sau giữ kín (`…`). Gõ sai một từ: gạch từ đã gõ, gợi ý từ đúng; thiếu từ: gợi ý từ còn thiếu; thừa từ: gạch từ thừa. Từ được gợi ý cũng mở ở dòng `*** ****` (màu mật ong, tính là 1 gợi ý). Sửa rồi Enter để kiểm tra tiếp.
-  - Gõ đúng hết thì báo "Chính xác!" và tự sang câu sau (tắt được); "Câu sau →" là nút bỏ qua; câu cuối báo điểm trung bình cả bài.
+  - Khi gõ chưa hiện số từ hay dấu sao. **Kiểm tra / Enter** hiện kết quả dưới ô gõ, kể cả khi để trống: từ đúng màu xanh, từ sai hoặc thiếu che bằng dấu sao, chữ gõ sai hoặc thừa bị gạch. Gõ tiếp thì ẩn kết quả.
+  - Kiểm tra không tính là gợi ý. **Tab** mở 1 từ tiếp theo (màu mật ong); trước khi kiểm tra chỉ hiện những từ đã xin gợi ý. **Hiện đáp án** mở cả đoạn.
+  - Kiểm tra đúng hết thì báo "Chính xác!" và tự sang đoạn/câu sau (tắt được); có thể bấm nút chuyển tiếp để bỏ qua.
 - [x] **Tách câu vừa để nghe chép** (`splitForDictation` trong `frontend/lib/transcript.ts`), áp dụng khi nhập PDF, dán chữ, `.txt` (`.srt`/`.vtt` giữ nguyên dòng):
   - Mỗi câu một dòng, kể cả trong cùng một lượt nói (tên người nói giữ ở mọi mảnh, trang nghe chỉ hiện tên ở dòng đầu mỗi lượt).
-  - Câu dưới 3 từ ("Yes.", "Thanks.") gộp vào câu sau; câu trên 20 từ cắt tại dấu `,` `;` `:` `—` gần giữa nhất, mỗi nửa ít nhất 5 từ.
+  - Câu dài hơn 12 từ chia thành các cụm 4–12 từ, mục tiêu khoảng 8 từ. Ưu tiên dấu câu và đầu mệnh đề, hạn chế ngắt sau mạo từ, giới từ, trợ động từ. Câu dưới 3 từ chỉ ghép với câu bên cạnh nếu tổng không quá 12 từ.
+  - Trong Nghe chép, câu đã lưu có mốc từng từ phù hợp tự chia thành các đoạn liên tiếp (vd. "Câu 1/24 · đoạn 1/2"). Mỗi đoạn nghe và kiểm tra riêng; điểm tính theo tổng số từ tự gõ đúng trên cả câu gốc. Thiếu mốc phù hợp thì nghe nguyên câu.
   - Lời thoại đã lưu: nút **"Tách câu"** ở trang lời thoại tách mọi dòng dài; mảnh đầu giữ mốc bắt đầu, các mảnh sau cần khớp thời gian lại.
 - [x] **Nhập PDF ngay ở trang lời thoại của từng bài** (nút "Nhập từ PDF", không cần bài nằm trong thư mục): PDF có nhiều tiêu đề `CD1 Track N` thì chọn đoạn (đoạn trùng "Nhãn trong sách" được chọn sẵn, phần trước tiêu đề đầu tiên bị bỏ); ô nhãn trống thì điền nhãn của đoạn.
 
@@ -316,7 +319,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 
 ### Giai đoạn 6 – Khóa backend và học sâu hơn
 - [x] Khóa backend trên Render bằng một mật khẩu (xem mục 2); sửa MP3 404 khi file chưa lên R2 nhưng còn trên máy; banner "Đang đánh thức máy chủ…" + tự thử lại khi Render ngủ
-- [x] **Lưu kết quả nghe chép** theo câu (bảng `dictation_attempts`): điểm của câu = phần trăm số từ tự gõ đúng (từ mở bằng gợi ý / Enter không tính; bấm "Hiện đáp án" trước khi xong thì chỉ tính các từ đã gõ đúng trước đó). Lưu khi gõ đúng hết hoặc khi rời câu đã gõ dở. Trong tab Nghe chép: "Đã chép x/y câu", điểm lần trước của câu, nút **"Luyện lại N câu hay sai"** (đi lần lượt các câu có lần gõ cuối dưới 100%). Thư viện: dấu "Chép x/y" / "✓ Đã chép xong" / "· N câu sai". `/stats`: thẻ "Nghe chép"
+- [x] **Lưu kết quả nghe chép** theo câu (bảng `dictation_attempts`): điểm của câu = phần trăm số từ tự gõ đúng (từ mở bằng gợi ý không tính; bấm "Hiện đáp án" trước khi xong thì chỉ tính các từ đã gõ đúng trước đó trong đoạn). Lưu khi kiểm tra đúng đoạn cuối hoặc khi rời câu đã gõ dở. Trong tab Nghe chép: "Đã chép x/y câu", điểm lần trước của câu, nút **"Luyện lại N câu hay sai"** (đi lần lượt các câu có lần gõ cuối dưới 100%). Thư viện: dấu "Chép x/y" / "✓ Đã chép xong" / "· N câu sai". `/stats`: thẻ "Nghe chép"
 - [x] **Ôn thẻ bằng tai** (kiểu "Nghe & gõ" khi ôn): nghe câu gốc của thẻ (thẻ không có câu gốc: máy đọc từ), thấy câu ví dụ có chỗ trống nếu có, gõ từ; kiểm tra không phân biệt hoa thường / dấu nháy, rồi lật thẻ và gợi ý nên chọn Được (đúng) hay Quên (sai / "Không nghe ra")
 - [x] **Tìm kiếm**: ô tìm trong thư viện lọc tên bài ở mọi thư mục (bỏ dấu tiếng Việt), và tìm câu trong lời thoại của mọi bài; bấm một câu thì mở `/listen/:id?t=<giây>` và phát từ câu đó
 - [x] **Mục tiêu hằng ngày** ở trang chủ: vòng tiến độ = trung bình của số phút nghe (chọn 10–60 phút, mặc định 20, lưu trên từng thiết bị) và phần thẻ đến hạn hôm nay đã ôn (không có thẻ đến hạn thì phần này tính là xong)
@@ -350,6 +353,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Dịch Anh–Việt và Ctrl lùi 3 giây** (21/12): đã kiểm tra trên Chrome ở 1366px và 375px với âm thanh và API giả lập. Đã thử ẩn/hiện bản dịch, chuyển đoạn, trường hợp thiếu cấu hình và Ctrl trong ô gõ. Chưa gọi Gemini thật. Frontend và backend lint + build đạt; 198 unit test, 33 e2e đạt, 2 e2e cần MySQL bỏ qua.
 - **Đã xong**: Giai đoạn 1–5 (phần Nghe và phần Từ vựng), đã chạy thử trên trình duyệt với MySQL thật (riêng ghi âm shadowing và tiếng đọc text-to-speech chưa nghe thử được trong trình duyệt của app). Backend: 59 unit test, 13 e2e test đều đạt (2 e2e cần MySQL được bỏ qua khi chạy test). Frontend: lint + build đạt.
 - **Giao diện "dịu mắt"**: xong 4 bước (token + thành phần dùng chung, trang nghe, trang chủ / thống kê / từ vựng / ôn tập, rà chế độ tối và màn hẹp). Lint + build đạt, đã xem trên trình duyệt ở chế độ sáng, tối và màn 375px; giảm chuyển động mới kiểm tra bằng cách đọc CSS (trình duyệt của app không giả lập được).
 - **Thanh tab Nghe · Từ vựng · Thống kê**: xong. Trang chủ bỏ tiêu đề lớn và card Từ vựng. Lint + build đạt, đã xem trên trình duyệt (sáng, tối, 375px).
@@ -361,7 +365,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - **Lưu MP3 trên Cloudflare R2**: xong. Backend: 150 unit test, 24 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `track_sha256` đã chạy trên MySQL thật. Đã chép 6 MP3 cũ lên bucket (chạy lại: 0 chép, 6 đã có), file trên máy giữ nguyên. Đã thử thật với bucket (backend dev cổng 3002 + frontend dev cổng 3001, không đụng bản thường trực): upload một MP3 mới (lên R2, không còn file trên máy), phát, tua tới 1:00, dạng sóng tự tạo từ file trên R2 (CORS đúng), phát bài cũ đã chép, xóa bài thì file trên R2 mất. Frontend: lint + build đạt. Bản thường trực đã cập nhật bằng `update.ps1` (cổng 3000 chuyển hướng tới R2; CORS của bucket cho cả địa chỉ Vercel). Frontend trên Vercel còn bản cũ: phát nhạc vẫn được, nhưng bài mới tải lên không vẽ được dạng sóng cho tới khi frontend mới được deploy.
 - **Whisper trên Cloudflare Workers AI**: xong, đã thử thật với token trên backend dev cổng 3000 + frontend dev cổng 3001. Workers AI nhận MP3 trực tiếp (bài 4,1 MB). Bài 11 (4:19): chép lời 515 từ, 93 chỗ kết câu, từ đánh vần ghép đúng ("C-L-A-R-I-C-E"), 20 giây; trên giao diện "Whisper chép lời" ra 55 câu, không bấm Lưu. Bài 15 (3:41, 51 dòng đã lưu): tự khớp 26 giây, 51/51 dòng tin cậy cao, sớm hơn mốc đang lưu trung bình 0,3 giây; dòng 40 lệch 4,2 giây vì người nói đọc nhầm số rồi sửa ("It's 0722… No, hang on. It's 0772…") mà lời in sẵn bỏ phần nhầm. Kết quả whisper.cpp đã lưu của bài 11 và 15 bị thay bằng kết quả Workers AI. Thử nghiệm tốn khoảng 1.400 neuron. Chưa biết giới hạn dung lượng một lần gửi (tài liệu không ghi). Thời gian ước tính giờ theo bộ nhận dạng đang dùng (xem `GET /alignment`). Backend thường trực (cổng 3000) đang tắt từ 22:49 ngày 14/12 và vẫn chạy bản cũ (chưa có Workers AI).
 - **Toast báo kết quả thao tác**: xong (chỉ frontend). Lint + build đạt. Đã thử trên trình duyệt (backend dev cổng 3000 + frontend dev cổng 3001, MySQL + R2 thật): tải lên, đổi tên, xóa một MP3 thử (3 lần, không còn bài thử nào; thư viện giữ nguyên 6 bài), toast lỗi khi chọn CSV quá 1 MB (chặn trên trình duyệt, không gọi API), xếp chồng, nút ×, chế độ tối (desktop) và sáng (375px). Các toast khác (thư mục, lời thoại, PDF, bộ thẻ, thẻ, phím V) chưa bấm thử vì sẽ sửa dữ liệu thật; giảm chuyển động kiểm tra bằng cách đọc CSS. Màn 375px: hàng "Tốc độ" của trình phát nằm sát đáy lúc mới mở trang nghe nên toast (nếu có) che nó tối đa 3,5 giây.
-- **Nghe chép: kiểm tra dừng ở từ sai đầu tiên**: xong (chỉ frontend). Lint + tsc + build đạt. Đã thử trên trình duyệt (backend dev cổng 3000 + frontend dev cổng 3001, bài 15, không ghi gì vào DB): gõ sai từ ("its" → gợi ý "It's", "Bridgit" → "Bridget."), gõ nửa câu (gợi ý "still"), thừa từ ("really" bị gạch), gõ "test" ở câu đầu (chỉ hiện "Hello," rồi `…`); chế độ tối và sáng.
+- **Nghe chép theo đoạn và đóng/mở lời thoại** (21/12): xong. Chỉ hiện dấu sao sau khi kiểm tra, không tự mở từ sai. Đã thử trên Chrome với API và âm thanh giả lập ở 1366px và 375px: đóng/mở lúc phát, nhớ lựa chọn sau tải lại, kiểm tra, gợi ý, hiện đáp án, phát từng đoạn, lưu một điểm cho câu gốc. Frontend lint + build đạt. Backend lint + build, 198 unit test và 31 e2e đạt, bỏ qua 2 e2e cần MySQL.
 - **PWA cơ bản + rà giao diện cho màn cảm ứng**: xong (chỉ frontend). Lint + tsc + build đạt (icon và manifest được tạo tĩnh lúc build). Đã thử trên trình duyệt (backend dev cổng 3000 + frontend dev cổng 3001, không ghi gì vào DB): thẻ `<head>` (manifest, icon, `theme-color` sáng/tối, `interactive-widget`), manifest, 5 icon đúng cỡ (xem cả khi cắt tròn); giả lập điện thoại 375px: chip / nút to ra, không tràn ngang, nghe chép bấm nút Kiểm tra và cuộn tới kết quả, màn khớp thời gian nút 36px và câu xuống dòng, nút Sửa/Xóa thẻ rõ hẳn; chế độ máy tính giữ nguyên cỡ cũ. Chưa thử: cài thật lên điện thoại / Windows, bàn phím ảo (trình duyệt của app không giả lập được), iPhone. Lúc thử, cả 6 bài trong MySQL trên máy đều không phát được: R2 trả 404 cho file MP3 (link ký của backend trên máy trỏ tới file không có trong bucket), chưa rõ vì sao.
 - **Git**: mọi phần ở trên đã commit và push lên `main` trên GitHub (tới `4367c0e`, 16/12, gồm cả dọn dẹp kỹ thuật và tô sáng từng từ). Các nhánh `feature/cozy-ui`, `feature/pwa`, `feature/r2-storage` đã merge nên đã xóa (chỉ có ở máy, chưa từng push).
 - **Dọn dẹp kỹ thuật** (nhánh `fix/tech-cleanup`): CI GitHub Actions (`.github/workflows/ci.yml`), ước thời gian Whisper theo bộ nhận dạng đang dùng, tách nhỏ `AudioPlayer.tsx`. Đã commit trong `4367c0e`.
@@ -396,3 +400,5 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-15: Dọn dẹp kỹ thuật (nhánh `fix/tech-cleanup`). Xóa 3 nhánh đã merge trên máy. Thêm CI GitHub Actions (`.github/workflows/ci.yml`): mỗi lần push chạy lint + unit test + e2e + build của backend (Node 24, pnpm 11.18) và lint + build của frontend; không cần secret, e2e cần MySQL tự bỏ qua. Test `dtwPreset` dùng đường dẫn Windows (`D:\TA\...`) sẽ sai trên Linux vì `path.basename` ở đó không tách dấu `\`: đổi sang đường dẫn của máy chạy test. Ước thời gian Whisper: `SpeechRecognizer` có thêm `secondsPerAudioSecond` (whisper.cpp 0,16; Workers AI 0,11, từ các lần đo bài 4:19 và 3:41), `GET /alignment` trả số này, `useWhisperJob` dùng nó (backend cũ không trả thì vẫn 0,16). Tách `AudioPlayer.tsx` (593 → 372 dòng, không đổi giao diện / phím tắt): `hooks/usePlaybackSave.ts` (lưu vị trí nghe), `hooks/usePlayerFlash.ts` + `PlayerFlash`, `TransportControls`, `WaveformSection`, `SpeedPanel`, `VolumePanel`, `LoopPanel`, `PlayerPanel` trong `components/player/`; `RATE_PRESETS`, `PLAYER_FLASH_MS`, `waveformZoomLabel` chuyển vào `lib/shortcuts.ts`.
 - 2026-12-16: Tô sáng từng từ và lời thoại cạnh trình phát. Backend: `GET /tracks/:id/word-times` (`WordTimesService` trong module `alignment`, đọc lời thoại qua `TranscriptsService` nay được export); `alignWords` + `splitWords` trong `align.ts` ghép từng từ của dòng (tách theo dấu cách) với từ Whisper nghe được bằng `alignSequences`, từ gồm nhiều phần ("S-A-M,") chạy từ phần đầu tới phần cuối, mốc lùi 0,2 giây, mốc đi lùi so với từ trước thì bỏ. Frontend: `lib/word-times.ts` (`wordStarts` chia đều thời gian cho các từ Whisper không nghe ra giữa hai từ có mốc, tối đa 0,3 giây mỗi từ ở cuối câu; `wordAt`), `hooks/useWordTimes.ts`, `components/player/LineWords.tsx` (chỉ câu đang phát tách thành từng từ; từ đang nghe dùng `ring` thay padding nên dòng không nhảy). Bố cục: `Page width="split"` (`max-w-3xl`, từ `lg` là `max-w-6xl`), `AudioPlayer` dùng grid hai cột, `TranscriptPanel` nhận `className` để dính bên phải; Nghe chép và Shadowing cuộn bên trong thẻ khi thẻ cao bằng màn hình.
 - 2026-12-16: Giai đoạn 6 (nhánh `feature/lock-and-study`). Người dùng nhắc: backend trên Render có biến môi trường riêng, kết nối TiDB, khác `backend/.env` (MySQL trên máy) — hai DB riêng. Backend: module `auth` (`@nestjs/authentication` 1.0 + `@nestjs/throttler` 6.8; mật khẩu so bằng SHA-256 + `timingSafeEqual`; link MP3 ký HMAC cho `<audio>`), `AudioStore` đọc bản trên máy trước khi tìm trên R2 (nguyên nhân 404: 6 bài trên máy chưa được chép lên bucket), module `dictation` + migration `dictation_attempts`, `GET /transcripts/search`, `reviewedToday` trong `/review`. Frontend: màn mật khẩu, token trong `request()` / upload XHR / xuất CSV (tải bằng `fetch` thay vì link), banner đánh thức + thử lại GET, lưu kết quả nghe chép + luyện lại câu hay sai + dấu trong thư viện + thẻ trên `/stats`, ôn "Nghe & gõ", ô tìm kiếm + link `?t=`, thẻ mục tiêu hằng ngày có vòng tiến độ. Phím tắt mới (khi ôn kiểu Nghe & gõ): Enter kiểm tra, Shift+Enter nghe lại.
+- 2026-12-21: `feature/dictation-practice` — ẩn dấu sao trước khi kiểm tra, gợi ý riêng bằng Tab. Tách câu dài theo cụm ý, dùng mốc từ cho đoạn nghe của bài đã lưu, gộp điểm theo câu gốc. Thêm nút đóng/mở lời thoại và lưu lựa chọn trên thiết bị.
+- 2026-12-21: Thêm `POST /dictionary/translate` và nút Dịch cho Lời thoại, Nghe chép. Tách `CTRL_REWIND_SEC` khỏi bước tua bằng phím mũi tên: Ctrl lùi 3 giây khi nghe, gõ và khớp thời gian.

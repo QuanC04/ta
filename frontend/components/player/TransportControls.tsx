@@ -1,4 +1,4 @@
-import { SEEK_LARGE_SEC, SEEK_SMALL_SEC } from "@/lib/shortcuts";
+import { CTRL_REWIND_SEC, SEEK_LARGE_SEC, SEEK_SMALL_SEC } from "@/lib/shortcuts";
 
 interface TransportControlsProps {
   playing: boolean;
@@ -7,7 +7,7 @@ interface TransportControlsProps {
   onForward: (sec: number) => void;
 }
 
-/** −5s −2s ▶ +2s +5s. The play button is the one strong accent of the page. */
+/** The play button is the one strong accent of the page. */
 export function TransportControls({ playing, onTogglePlay, onBack, onForward }: TransportControlsProps) {
   const playLabel = playing ? "Dừng (Space)" : "Phát (Space)";
   return (
@@ -15,8 +15,8 @@ export function TransportControls({ playing, onTogglePlay, onBack, onForward }: 
       <SeekButton label={`Lùi ${SEEK_LARGE_SEC} giây (←)`} onClick={() => onBack(SEEK_LARGE_SEC)}>
         −{SEEK_LARGE_SEC}s
       </SeekButton>
-      <SeekButton label={`Lùi ${SEEK_SMALL_SEC} giây (Ctrl)`} onClick={() => onBack(SEEK_SMALL_SEC)}>
-        −{SEEK_SMALL_SEC}s
+      <SeekButton label={`Lùi ${CTRL_REWIND_SEC} giây (Ctrl)`} onClick={() => onBack(CTRL_REWIND_SEC)}>
+        −{CTRL_REWIND_SEC}s
       </SeekButton>
       <button
         type="button"

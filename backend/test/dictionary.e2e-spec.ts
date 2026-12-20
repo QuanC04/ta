@@ -4,12 +4,13 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { configureApp } from '../src/app.setup.js';
 import { DictionaryModule } from '../src/dictionary/dictionary.module.js';
+import { GEMINI_OPTIONS } from '../src/dictionary/gemini.client.js';
 import { FETCH } from '../src/common/fetch.js';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-/** The free dictionary knows "book"; Datamuse knows nothing; there is no Gemini key. */
+/** The free dictionary knows "book"; Datamuse knows nothing. */
 const fakeFetch = vi.fn(async (url: string) => {
   if (url.endsWith('/entries/en/book')) {
     return json([
@@ -23,8 +24,9 @@ const fakeFetch = vi.fn(async (url: string) => {
   return json([]);
 });
 
-describe('GET /dictionary (e2e, no MySQL, no network)', () => {
+describe('/dictionary (e2e, no MySQL, no network)', () => {
   let app: NestExpressApplication;
+  const options = { apiKey: '', model: 'test' };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -32,6 +34,8 @@ describe('GET /dictionary (e2e, no MySQL, no network)', () => {
     })
       .overrideProvider(FETCH)
       .useValue(fakeFetch)
+      .overrideProvider(GEMINI_OPTIONS)
+      .useValue(options)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configureApp(app);
@@ -39,6 +43,9 @@ describe('GET /dictionary (e2e, no MySQL, no network)', () => {
   });
 
   afterAll(() => app.close());
+  afterEach(() => {
+    options.apiKey = '';
+  });
 
   it('looks a word up in the free dictionary', async () => {
     const res = await request(app.getHttpServer()).get('/dictionary').query({ word: 'book' }).expect(200);
@@ -58,5 +65,25 @@ describe('GET /dictionary (e2e, no MySQL, no network)', () => {
     await request(app.getHttpServer()).get('/dictionary').expect(400);
     await request(app.getHttpServer()).get('/dictionary').query({ word: '123' }).expect(400);
     await request(app.getHttpServer()).get('/dictionary').query({ word: 'qwzx' }).expect(404);
+  });
+
+  it('rejects invalid translation input and reports a missing key', async () => {
+    const translate = (text: string) => request(app.getHttpServer()).post('/dictionary/translate').send({ text });
+    await translate('  ').expect(400);
+    await translate('a'.repeat(5001)).expect(400);
+    await translate('Good morning.').expect(503);
+  });
+
+  it('retries an empty translation and reuses only a successful result', async () => {
+    options.apiKey = 'test';
+    const translate = () => request(app.getHttpServer()).post('/dictionary/translate').send({ text: 'Good morning.' });
+    const answer = { translation: 'Chào buổi sáng.' };
+    fakeFetch.mockClear();
+    fakeFetch.mockResolvedValueOnce(json({ output_text: '{"translation":" "}' }));
+    fakeFetch.mockResolvedValueOnce(json({ output_text: JSON.stringify(answer) }));
+    await translate().expect(502);
+    await translate().expect(200, answer);
+    await translate().expect(200, answer);
+    expect(fakeFetch).toHaveBeenCalledTimes(2);
   });
 });

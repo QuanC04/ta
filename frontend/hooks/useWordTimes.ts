@@ -5,11 +5,10 @@ import { getWordTimes, type WordTimes } from "@/lib/api";
 import type { TranscriptState } from "./useTranscript";
 
 /**
- * When each word of the track's transcript is said, loaded once the transcript is. null until
- * then, and when it cannot be loaded: the playing line still lights up, only not word by word.
+ * Undefined while loading, null on failure. Dictation needs a stable set of cuts before it plays.
  */
-export function useWordTimes(trackId: number, transcript: TranscriptState): WordTimes | null {
-  const [times, setTimes] = useState<WordTimes | null>(null);
+export function useWordTimes(trackId: number, transcript: TranscriptState): WordTimes | null | undefined {
+  const [times, setTimes] = useState<WordTimes | null>();
   const ready = transcript.status === "ready";
 
   useEffect(() => {
@@ -17,7 +16,7 @@ export function useWordTimes(trackId: number, transcript: TranscriptState): Word
     let cancelled = false;
     getWordTimes(trackId).then(
       (t) => !cancelled && setTimes(t),
-      () => {}, // optional: the player already reports a backend that cannot be reached
+      () => !cancelled && setTimes(null),
     );
     return () => {
       cancelled = true;

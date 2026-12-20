@@ -14,6 +14,7 @@ import { formatPreciseTime, formatRate } from "@/lib/format";
 import {
   CLIP_AFTER_SEC,
   CLIP_BEFORE_SEC,
+  CTRL_REWIND_SEC,
   DEFAULT_WAVEFORM_ZOOM,
   RATE_STEP,
   SEEK_LARGE_SEC,
@@ -28,7 +29,7 @@ import { LoopPanel } from "./player/LoopPanel";
 import { PlayerFlash } from "./player/PlayerFlash";
 import { SpeedPanel } from "./player/SpeedPanel";
 import { TrackWordsPanel, type WordDraft } from "./player/TrackWordsPanel";
-import { TranscriptPanel } from "./player/TranscriptPanel";
+import { type TranscriptMode, TranscriptPanel } from "./player/TranscriptPanel";
 import { TransportControls } from "./player/TransportControls";
 import { VolumePanel } from "./player/VolumePanel";
 import { WaveformSection } from "./player/WaveformSection";
@@ -37,6 +38,8 @@ import { ShortcutHelp } from "./ShortcutHelp";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
 import { Notice } from "./ui/Notice";
+
+const TRANSCRIPT_HIDDEN_KEY = "ta.transcriptHidden";
 
 interface AudioPlayerProps {
   trackId: number;
@@ -79,6 +82,23 @@ export function AudioPlayer({
   const [showHelp, setShowHelp] = useState(false);
   const bookmarkTimes = marks.bookmarks.map((b) => b.timeSec);
   const transcript = useTranscript(trackId);
+  const [mode, setMode] = useState<TranscriptMode>("read");
+  const [hideTranscript, setHideTranscript] = useState(() => {
+    try {
+      return window.localStorage.getItem(TRANSCRIPT_HIDDEN_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const collapsed = hideTranscript && mode === "read" && transcript.status === "ready";
+  const toggleTranscript = () => {
+    setHideTranscript(!hideTranscript);
+    try {
+      window.localStorage.setItem(TRANSCRIPT_HIDDEN_KEY, String(!hideTranscript));
+    } catch {
+      // Private browsing may only allow the preference for this visit.
+    }
+  };
   const wordTimes = useWordTimes(trackId, transcript);
   const lines = useMemo(
     () => (transcript.status === "ready" ? withLineEnds(transcript.transcript.lines, duration || null) : []),
@@ -97,8 +117,9 @@ export function AudioPlayer({
     if (!autoPause) setPauseAt(null);
   }, [autoPause, setPauseAt]);
   useEffect(() => {
-    if (autoPause && currentLine >= 0) setPauseAt(lines[currentLine].endSec);
-  }, [autoPause, currentLine, lines, setPauseAt]);
+    // Dictation sets its own stop, which can be earlier than the end of the transcript line.
+    if (mode !== "dictation" && autoPause && currentLine >= 0) setPauseAt(lines[currentLine].endSec);
+  }, [mode, autoPause, currentLine, lines, setPauseAt]);
 
   /**
    * P: the line playing now, or the one just heard. Paused right after a line start means
@@ -179,7 +200,7 @@ export function AudioPlayer({
   };
 
   useKeyboardShortcuts({
-    onCtrlTap: () => back(SEEK_SMALL_SEC),
+    onCtrlTap: () => back(CTRL_REWIND_SEC),
     onKey: (key, event) => {
       if (/^[0-9]$/.test(key)) {
         actions.seekToFraction(Number(key) / 10);
@@ -281,7 +302,7 @@ export function AudioPlayer({
   return (
     // Phone: player, transcript, then the tools. Wide screen: the transcript in a column of its
     // own beside them, staying on screen while the tools scroll by.
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-6">
+    <div className={`grid grid-cols-1 gap-5 lg:gap-6 ${collapsed ? "mx-auto w-full max-w-3xl" : "lg:grid-cols-2 lg:grid-rows-[auto_1fr]"}`}>
       <audio ref={audioRef} src={src} preload="auto" />
 
       <Card as="article" padding="lg" className="flex flex-col gap-5 lg:col-start-1">
@@ -318,7 +339,11 @@ export function AudioPlayer({
       </Card>
 
       <TranscriptPanel
-        className="lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-2rem)] lg:self-start"
+        mode={mode}
+        onModeChange={setMode}
+        collapsed={collapsed}
+        onToggleTranscript={toggleTranscript}
+        className={collapsed ? "" : "lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-2rem)] lg:self-start"}
         trackId={trackId}
         transcript={transcript}
         lines={lines}

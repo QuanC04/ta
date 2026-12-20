@@ -648,6 +648,12 @@ export const login = (password: string) =>
     400: "Backend này không đặt mật khẩu (APP_PASSWORD).",
   });
 
+export const translateLine = (text: string) =>
+  request<{ translation: string }>("/dictionary/translate", json("POST", { text }), {
+    503: "Máy chủ chưa cấu hình Gemini để dịch câu.",
+    502: "Chưa dịch được câu này. Hãy thử lại sau.",
+  });
+
 /** What the dictionary knows about a word (GET /dictionary). */
 export interface WordInfo {
   word: string;

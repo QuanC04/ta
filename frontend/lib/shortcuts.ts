@@ -1,5 +1,6 @@
 /** Seek steps and playback limits. Change them here; the help panel reads the same values. */
 export const SEEK_SMALL_SEC = 2;
+export const CTRL_REWIND_SEC = 3;
 export const SEEK_LARGE_SEC = 5;
 export const RATE_STEP = 0.1;
 export const RATE_MIN = 0.5;
@@ -25,7 +26,7 @@ export const SYNC_NUDGE_SEC = 0.1;
 
 /** Shown in the help panel; keep in sync with docs/PROJECT.md. */
 export const SHORTCUTS: { keys: string; action: string }[] = [
-  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${SEEK_SMALL_SEC} giây — dùng được cả khi đang gõ chữ` },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây — dùng được cả khi đang gõ chữ` },
   { keys: "Space", action: "Phát / Dừng" },
   { keys: "← / →", action: `Lùi / Tiến ${SEEK_LARGE_SEC} giây` },
   { keys: "Shift + ← / →", action: `Lùi / Tiến ${SEEK_SMALL_SEC} giây` },
@@ -50,7 +51,7 @@ export const SYNC_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Enter", action: `Câu đang chọn bắt đầu từ đây (lùi sẵn ${SYNC_REACTION_SEC}s cho kịp tay) rồi sang câu sau` },
   { keys: "Backspace", action: "Bỏ mốc vừa đặt, quay lại câu trước" },
   { keys: "Space", action: "Phát / Dừng" },
-  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${SEEK_SMALL_SEC} giây` },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây` },
   { keys: "← / →", action: `Lùi / Tiến ${SEEK_SMALL_SEC} giây` },
   { keys: "↑ / ↓", action: "Chọn câu trước / sau" },
   { keys: ", / .", action: `Dời mốc câu đang chọn sớm / muộn ${SYNC_NUDGE_SEC}s` },
@@ -63,10 +64,10 @@ export const DICTATION_AUTO_NEXT_MS = 900;
 
 /** Keys of the dictation box; keep in sync with docs/PROJECT.md. */
 export const DICTATION_SHORTCUTS: { keys: string; action: string }[] = [
-  { keys: "Enter", action: "Kiểm tra câu: dừng ở từ sai đầu tiên và gợi ý từ đó; bấm lần nữa để sang câu sau" },
+  { keys: "Enter", action: "Kiểm tra: hiện từ đúng và dấu sao cho từ sai hoặc thiếu. Đúng hết thì Enter để đi tiếp" },
   { keys: "Shift + Enter", action: "Nghe lại câu" },
   { keys: "Tab", action: "Gợi ý 1 từ tiếp theo (Shift + Tab để rời ô gõ)" },
-  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${SEEK_SMALL_SEC} giây` },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây` },
 ];
 
 /** Keys of the flashcard review screen; keep in sync with docs/PROJECT.md. */

@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { FreeDictionaryClient } from './free-dictionary.client.js';
 import { GeminiClient } from './gemini.client.js';
 import type { WordInfo, WordSense } from './word-info.js';
@@ -10,6 +10,7 @@ const CACHE_SIZE = 500;
 export class DictionaryService {
   private readonly logger = new Logger(DictionaryService.name);
   private readonly cache = new Map<string, WordInfo>();
+  private readonly translations = new Map<string, string>();
 
   constructor(
     private readonly free: FreeDictionaryClient,
@@ -46,6 +47,20 @@ export class DictionaryService {
     // A fallback after a Gemini failure (quota, network) is not kept, so a later lookup retries Gemini.
     if (fromGemini || !this.gemini.enabled) this.remember(key, info);
     return info;
+  }
+
+  async translate(text: string): Promise<{ translation: string }> {
+    if (!this.gemini.enabled) throw new ServiceUnavailableException('Translation is not configured');
+    const cached = this.translations.get(text);
+    if (cached) return { translation: cached };
+    try {
+      const translation = await this.gemini.translate(text);
+      this.translations.set(text, translation);
+      if (this.translations.size > CACHE_SIZE) this.translations.delete(this.translations.keys().next().value as string);
+      return { translation };
+    } catch {
+      throw new BadGatewayException('Translation failed');
+    }
   }
 
   private async askGemini(word: string, context: string): Promise<WordSense | null> {

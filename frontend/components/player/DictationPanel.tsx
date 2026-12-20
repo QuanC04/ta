@@ -3,26 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDictationResults } from "@/hooks/useDictationResults";
 import type { TranscriptLine } from "@/lib/api";
-import {
-  compareDictation,
-  type DictationResult,
-  expectedWords,
-  firstMistake,
-  isPerfect,
-  ownScore,
-} from "@/lib/dictation";
-import { DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS, SEEK_SMALL_SEC } from "@/lib/shortcuts";
+import { compareDictation, expectedWords, isPerfect, ownWordCount } from "@/lib/dictation";
+import { CTRL_REWIND_SEC, DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS } from "@/lib/shortcuts";
+import { timedDictationParts } from "@/lib/transcript";
 import { Button } from "../ui/Button";
 import { fieldClass } from "../ui/field-styles";
 import { Kbd } from "../ui/Kbd";
 import { Notice } from "../ui/Notice";
-import { CheckResult } from "./dictation/CheckResult";
 import { DictationProgressBar } from "./dictation/DictationProgressBar";
 import { MaskedLine } from "./dictation/MaskedLine";
+import { LineTranslation } from "./LineTranslation";
 
 interface DictationPanelProps {
   trackId: number;
   lines: TranscriptLine[];
+  wordStarts: (number[] | null)[];
   startIndex: number;
   playRange: (start: number, end: number) => void;
 }
@@ -34,18 +29,12 @@ function clearTimer(timer: { current: number | null }) {
   timer.current = null;
 }
 
-/**
- * Dictation, like dailydictation.com: hear one line, type it; the line is shown as
- * "*** ****" and every word typed right appears at once. Tab opens the next hidden word,
- * Enter checks up to the first mistake and opens that word (then moves on), Shift+Enter
- * replays; Ctrl still rewinds.
- * A line typed without a mistake moves on to the next by itself.
- *
- * Each line is saved once it is solved or left with something typed: the share of its words typed
- * right without help. "Luyện lại câu hay sai" then goes through the lines whose last try was not perfect.
- */
-export function DictationPanel({ trackId, lines, startIndex, playRange }: DictationPanelProps) {
+/** Keep the answer private until a check or an explicit hint. Only unassisted words earn credit. */
+export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRange }: DictationPanelProps) {
   const [index, setIndex] = useState(startIndex);
+  const [part, setPart] = useState(0);
+  const parts = useMemo(() => timedDictationParts(lines[index], wordStarts[index]), [lines, wordStarts, index]);
+  const partCounts = useRef(new Map<number, number>());
   /** The lines to go through when practising the weak ones again; null: the whole transcript. */
   const [practice, setPractice] = useState<number[] | null>(null);
   const { results, record } = useDictationResults(trackId);
@@ -54,7 +43,7 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
   /** This visit to the line is saved already. */
   const saved = useRef(false);
   const [typed, setTyped] = useState("");
-  const [result, setResult] = useState<DictationResult | null>(null);
+  const [checked, setChecked] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [hinted, setHinted] = useState<ReadonlySet<number>>(NO_WORDS);
   const [autoNext, setAutoNext] = useState(true);
@@ -62,23 +51,23 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
   const box = useRef<HTMLTextAreaElement>(null);
   const nextTimer = useRef<number | null>(null);
   const resultBox = useRef<HTMLDivElement>(null);
-  const line = lines[index];
+  const line = parts[part];
   const playable = line?.startSec != null && line.endSec != null;
   const step = practice ? practice.indexOf(index) : index;
   const stepCount = practice ? practice.length : lines.length;
   const lineAt = (s: number) => (practice ? practice[s] : s);
-  const isLast = step >= stepCount - 1;
+  const lastPart = part === parts.length - 1;
+  const isLast = lastPart && step >= stepCount - 1;
   const lastTry = results?.results.find((r) => r.position === index);
   const weak = useMemo(() => results?.weak.filter((p) => p < lines.length) ?? [], [results, lines.length]);
 
   const words = useMemo(() => (line ? expectedWords(line.text) : []), [line]);
-  // Compared on every keystroke (a few dozen words), so right words show while typing.
-  const live = useMemo(() => (line && typed.trim() ? compareDictation(line.text, typed) : null), [line, typed]);
+  const comparison = useMemo(() => compareDictation(line?.text ?? "", typed), [line, typed]);
   const correct = useMemo(
-    () => new Set(live?.words.flatMap((w) => (w.kind === "ok" ? [w.index] : [])) ?? []),
-    [live],
+    () => new Set(comparison.words.flatMap((w) => (w.kind === "ok" ? [w.index] : []))),
+    [comparison],
   );
-  const solved = live !== null && isPerfect(live);
+  const solved = checked && isPerfect(comparison);
 
   const play = () => {
     if (line?.startSec != null && line.endSec != null) playRange(line.startSec, line.endSec);
@@ -87,39 +76,47 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
 
   // Moving to a line plays it once (the parent remounts this panel per track).
   useEffect(() => {
-    const l = lines[index];
-    if (l?.startSec != null && l.endSec != null) playRange(l.startSec, l.endSec);
-    box.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the line changes
-  }, [index]);
+    play();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the exercise changes
+  }, [index, part]);
 
   // No pending move to the next line once the panel is gone.
   useEffect(() => () => clearTimer(nextTimer), []);
 
   // After a check, scroll the result into view: on a phone the keyboard can hide it.
   useEffect(() => {
-    if (result) resultBox.current?.scrollIntoView({ block: "nearest" });
-  }, [result]);
+    if (checked || revealed || hinted.size) resultBox.current?.scrollIntoView({ block: "nearest" });
+  }, [checked, revealed, hinted]);
 
-  /** Saves the line's own score, once per visit. */
-  const save = (correctNow: ReadonlySet<number>) => {
+  /** The API tracks original lines. Weight parts by word count, including skipped parts. */
+  const save = (finishLine: boolean) => {
     if (saved.current) return;
+    const counts = partCounts.current;
+    if (typed.trim() || beforeAnswer.current) counts.set(part, ownWordCount(correct, hinted, beforeAnswer.current));
+    if (!finishLine || counts.size === 0) return;
     saved.current = true;
-    const score = ownScore(words.length, correctNow, hinted, beforeAnswer.current);
+    const total = expectedWords(lines[index].text).length;
+    const earned = [...counts.values()].reduce((a, b) => a + b, 0);
+    const score = total ? Math.round((earned / total) * 100) : 0;
     setScores((s) => new Map(s).set(index, score));
     record(index, score);
   };
 
-  const go = (next: number | undefined) => {
+  const go = (next: number | undefined, nextPart = 0, restart = false) => {
     if (next === undefined || next < 0 || next >= lines.length) return;
-    // Leaving a line that was tried but not solved saves it as it stands.
-    if (typed.trim() || beforeAnswer.current) save(correct);
-    saved.current = false;
+    const leaving = next !== index || restart;
+    save(leaving);
+    if (leaving) {
+      partCounts.current.clear();
+      saved.current = false;
+    }
     beforeAnswer.current = null;
     clearTimer(nextTimer);
+    if (next === index && nextPart === part) play();
     setIndex(next);
+    setPart(nextPart);
     setTyped("");
-    setResult(null);
+    setChecked(false);
     setRevealed(false);
     setHinted(NO_WORDS);
   };
@@ -127,23 +124,18 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
   const type = (value: string) => {
     clearTimer(nextTimer);
     setTyped(value);
-    setResult(null);
-    if (!line) return;
-    const r = compareDictation(line.text, value);
-    if (!isPerfect(r)) return;
-    save(new Set(words.keys()));
-    if (autoNext && !isLast) nextTimer.current = window.setTimeout(() => go(lineAt(step + 1)), DICTATION_AUTO_NEXT_MS);
+    setChecked(false);
   };
 
-  /** Checks up to the first mistake and opens the right word there, as a hint. */
+  const forward = () => lastPart ? go(lineAt(step + 1)) : go(index, part + 1);
+  const back = () => part === 0 ? go(lineAt(step - 1)) : go(index, part - 1);
+
   const check = () => {
-    if (!line || !typed.trim()) return;
-    const r = compareDictation(line.text, typed);
-    setResult(r);
-    const mistake = r.words[firstMistake(r)];
-    if (mistake && mistake.kind !== "extra" && !hinted.has(mistake.index)) {
-      setHinted((h) => new Set(h).add(mistake.index));
-    }
+    setChecked(true);
+    box.current?.focus();
+    if (!isPerfect(comparison) || solved) return;
+    save(lastPart);
+    if (autoNext && !isLast) nextTimer.current = window.setTimeout(forward, DICTATION_AUTO_NEXT_MS);
   };
 
   /** Opens the first word that is neither typed right nor hinted yet. */
@@ -157,7 +149,7 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
   const startPractice = () => {
     if (weak.length === 0) return;
     setPractice(weak);
-    go(weak[0]);
+    go(weak[0], 0, true);
   };
 
   const stopPractice = () => {
@@ -170,19 +162,20 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Button size="sm" onClick={() => go(lineAt(step - 1))} disabled={step <= 0}>
-          ← Câu trước
+        <Button size="sm" onClick={back} disabled={step <= 0 && part === 0}>
+          ← {part === 0 ? "Câu trước" : "Đoạn trước"}
         </Button>
         <span className="tabular-nums">
           Câu {step + 1}/{stepCount}
+          {parts.length > 1 && ` · đoạn ${part + 1}/${parts.length}`}
           {practice && <span className="ml-1 text-ink-muted">(câu {index + 1} của bài)</span>}
           {line.speaker && <span className="ml-1 text-ink-muted">· {line.speaker}</span>}
         </span>
-        <Button size="sm" onClick={() => go(lineAt(step + 1))} disabled={isLast} title="Bỏ qua câu này">
-          Câu sau →
+        <Button size="sm" onClick={forward} disabled={isLast}>
+          {lastPart ? "Câu sau" : "Đoạn sau"} →
         </Button>
         <Button size="sm" variant="primary" onClick={play} disabled={!playable}>
-          ▶ Nghe câu
+          ▶ {parts.length > 1 ? "Nghe đoạn" : "Nghe câu"}
         </Button>
         {average !== null && (
           <span className="ml-auto text-ink-muted">
@@ -201,8 +194,6 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
       />
       {!playable && <Notice tone="honey">Câu này chưa được khớp thời gian nên chưa nghe riêng được.</Notice>}
 
-      <MaskedLine words={words} correct={correct} hinted={hinted} showAll={revealed} />
-
       <textarea
         ref={box}
         value={typed}
@@ -217,10 +208,10 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
           if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
           e.preventDefault();
           if (e.shiftKey) play();
-          else if (result || solved) go(lineAt(step + 1));
+          else if (solved) forward();
           else check();
         }}
-        placeholder={`Gõ lại câu vừa nghe… (Enter: kiểm tra · Shift+Enter: nghe lại · Tab: gợi ý 1 từ · Ctrl: lùi ${SEEK_SMALL_SEC}s)`}
+        placeholder={`Gõ lại câu vừa nghe… (Enter: kiểm tra · Shift+Enter: nghe lại · Tab: gợi ý 1 từ · Ctrl: lùi ${CTRL_REWIND_SEC}s)`}
         aria-label="Gõ lại câu vừa nghe"
         // A phone keyboard must not fix spelling or suggest words: that would type the answer.
         autoComplete="off"
@@ -230,8 +221,29 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
         className={`${fieldClass} p-3 text-base leading-relaxed`}
       />
 
+      {(checked || revealed || hinted.size > 0) && (
+        <div ref={resultBox} role="status" className="flex flex-col gap-2">
+          {solved ? (
+            <Notice tone="success" className="animate-fade-in">
+              <b>Chính xác!</b>
+              {hinted.size > 0 && ` (dùng ${hinted.size} gợi ý)`}{" "}
+              {isLast
+                ? `${practice ? "Xong các câu hay sai" : "Xong bài"} · trung bình ${average ?? 100}% trên ${scores.size} câu.`
+                : autoNext
+                  ? "Đang chuyển tiếp…"
+                  : "Enter để đi tiếp."}
+            </Notice>
+          ) : checked && (
+            <p className="text-sm text-ink-muted">
+              <b className="text-honey-strong">Chưa đúng</b> · đúng {comparison.correct}/{comparison.total} từ
+            </p>
+          )}
+          <MaskedLine comparison={comparison} checked={checked} hinted={hinted} showAll={revealed} />
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Button variant="success" onClick={check} disabled={!typed.trim()}>
+        <Button variant="success" onClick={check} disabled={solved}>
           Kiểm tra (Enter)
         </Button>
         <Button
@@ -253,6 +265,7 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
         >
           {revealed ? "Ẩn đáp án" : "Hiện đáp án"}
         </Button>
+        <LineTranslation key={`${index}-${part}-${practice !== null}`} text={line.text} />
         <label className="ml-auto flex items-center gap-1.5 text-ink-muted">
           <input
             type="checkbox"
@@ -265,24 +278,6 @@ export function DictationPanel({ trackId, lines, startIndex, playRange }: Dictat
           Tự sang câu khi đúng hết
         </label>
       </div>
-
-      {solved && (
-        <Notice tone="success" className="animate-fade-in">
-          <b>Chính xác!</b>
-          {hinted.size > 0 && ` (dùng ${hinted.size} gợi ý)`}{" "}
-          {isLast
-            ? `${practice ? "Xong các câu hay sai" : "Xong bài"} · trung bình ${average ?? 100}% trên ${scores.size} câu.`
-            : autoNext
-              ? "Đang sang câu sau…"
-              : "Enter để sang câu sau."}
-        </Notice>
-      )}
-
-      {result && !solved && (
-        <div ref={resultBox}>
-          <CheckResult result={result} hints={hinted.size} />
-        </div>
-      )}
 
       <details className="text-xs text-ink-muted">
         <summary className="cursor-pointer font-semibold hover:text-ink">Phím tắt khi gõ</summary>

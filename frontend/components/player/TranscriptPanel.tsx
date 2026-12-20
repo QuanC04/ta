@@ -8,14 +8,16 @@ import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { lineAt } from "@/lib/transcript";
 import { lineWordStarts } from "@/lib/word-times";
+import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { linkClass } from "../ui/link-styles";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { DictationPanel } from "./DictationPanel";
+import { LineTranslation } from "./LineTranslation";
 import { LineWords } from "./LineWords";
 import { type ShadowSegment, ShadowingPanel } from "./ShadowingPanel";
 
-type Mode = "read" | "dictation" | "shadow";
+export type TranscriptMode = "read" | "dictation" | "shadow";
 
 const MODES = [
   ["read", "Lời thoại"],
@@ -24,12 +26,16 @@ const MODES = [
 ] as const;
 
 interface TranscriptPanelProps {
+  mode: TranscriptMode;
+  onModeChange: (mode: TranscriptMode) => void;
+  collapsed: boolean;
+  onToggleTranscript: () => void;
   trackId: number;
   transcript: TranscriptState;
   /** transcript lines with their ends filled in */
   lines: TranscriptLine[];
   /** When each word is said: the playing line then lights up word by word. */
-  wordTimes: WordTimes | null;
+  wordTimes: WordTimes | null | undefined;
   currentTime: number;
   autoPause: boolean;
   onToggleAutoPause: () => void;
@@ -43,22 +49,22 @@ interface TranscriptPanelProps {
 export function TranscriptPanel(props: TranscriptPanelProps) {
   const { trackId, transcript, lines, wordTimes, currentTime, autoPause, onToggleAutoPause, seekTo, playRange, audioRef, loop } =
     props;
-  const [mode, setMode] = useState<Mode>("read");
+  const { mode, collapsed } = props;
   const [shadowIndex, setShadowIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const current = lineAt(lines, currentTime);
-  const wordStarts = useMemo(() => lineWordStarts(lines, wordTimes), [lines, wordTimes]);
+  const wordStarts = useMemo(() => lineWordStarts(lines, wordTimes ?? null), [lines, wordTimes]);
   const currentWords = current >= 0 ? wordStarts[current] : null;
   const synced = lines.filter((l) => l.startSec !== null).length;
   const hasLines = transcript.status === "ready";
 
   // Keep the playing line in view, scrolling the list only (not the page).
   useEffect(() => {
-    if (mode !== "read" || current < 0) return;
+    if (collapsed || mode !== "read" || current < 0) return;
     const list = listRef.current;
     const item = list?.querySelector<HTMLElement>(`[data-line="${current}"]`);
     if (list && item) list.scrollTo({ top: item.offsetTop - list.clientHeight / 3, behavior: "smooth" });
-  }, [current, mode]);
+  }, [current, mode, collapsed]);
 
   const shadowFrom = shadowIndex ?? Math.max(0, current);
   const shadowLine = lines[shadowFrom];
@@ -79,7 +85,12 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
   return (
     <Card className={cx("flex flex-col gap-3", props.className)}>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <SegmentedControl label="Chế độ học với lời thoại" value={mode} options={MODES} onChange={setMode} />
+        <SegmentedControl label="Chế độ học với lời thoại" value={mode} options={MODES} onChange={props.onModeChange} />
+        {hasLines && mode === "read" && (
+          <Button size="sm" onClick={props.onToggleTranscript} aria-expanded={!collapsed} aria-controls="transcript-lines">
+            {collapsed ? "Mở lời thoại" : "Đóng lời thoại"}
+          </Button>
+        )}
         {hasLines && mode === "read" && (
           <label
             className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-sm ${
@@ -109,11 +120,11 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
 
       {hasLines && mode === "read" && (
         // Beside the player (wide screens) the list fills the card's height instead.
-        <ol ref={listRef} className="relative flex max-h-96 min-h-0 flex-col gap-1 overflow-y-auto p-1 pr-2 lg:max-h-none">
-          {lines.map((line, i) => {
+        <ol id="transcript-lines" ref={listRef} className={collapsed ? "hidden" : "relative flex max-h-96 min-h-0 flex-col gap-1 overflow-y-auto p-1 pr-2 lg:max-h-none"}>
+          {!collapsed && lines.map((line, i) => {
             const timedLine = line.startSec !== null;
             return (
-              <li key={i} data-line={i}>
+              <li key={i} data-line={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1">
                 <button
                   type="button"
                   disabled={!timedLine}
@@ -130,6 +141,7 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
                     line.text
                   )}
                 </button>
+                <LineTranslation text={line.text} compact />
               </li>
             );
           })}
@@ -138,7 +150,18 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
 
       {hasLines && mode === "dictation" && (
         <div className="min-h-0 overflow-y-auto">
-          <DictationPanel key={trackId} trackId={trackId} lines={lines} startIndex={Math.max(0, current)} playRange={playRange} />
+          {wordTimes === undefined ? (
+            <p className="text-sm text-ink-muted">Đang chuẩn bị đoạn nghe…</p>
+          ) : (
+            <DictationPanel
+              key={trackId}
+              trackId={trackId}
+              lines={lines}
+              wordStarts={wordStarts}
+              startIndex={Math.max(0, current)}
+              playRange={playRange}
+            />
+          )}
         </div>
       )}
 
