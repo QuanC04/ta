@@ -194,6 +194,10 @@ export function AudioPlayer({
 
   // --- Keyboard --------------------------------------------------------------
   const back = (sec: number) => {
+    if (sec === CTRL_REWIND_SEC && audioRef.current?.paused && actions.replayDictation()) {
+      show("↺ Nghe lại");
+      return;
+    }
     actions.seekBy(-sec);
     show(`⟲ ${sec}s`);
   };
@@ -271,13 +275,15 @@ export function AudioPlayer({
         }
         case "t":
         case "T":
+          if (mode === "dictation") return false;
           if (!lines.some((l) => l.startSec !== null)) return false;
           setAutoPause((v) => !v);
           show(autoPause ? "Tắt tự dừng" : "Tự dừng sau mỗi câu");
           return true;
         case "p":
         case "P":
-          replayLine();
+          if (mode === "dictation") actions.replayDictation();
+          else replayLine();
           return true;
         case "v":
         case "V":
@@ -361,6 +367,7 @@ export function AudioPlayer({
         onToggleAutoPause={() => setAutoPause((v) => !v)}
         seekTo={actions.seekTo}
         playRange={actions.playRange}
+        dictation={actions}
         audioRef={audioRef}
         loop={loop}
       />

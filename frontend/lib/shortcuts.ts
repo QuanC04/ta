@@ -26,7 +26,7 @@ export const SYNC_NUDGE_SEC = 0.1;
 
 /** Shown in the help panel; keep in sync with docs/PROJECT.md. */
 export const SHORTCUTS: { keys: string; action: string }[] = [
-  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây — dùng được cả khi đang gõ chữ` },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây, kể cả khi gõ chữ. Trong Nghe chép, nghe lại đoạn nếu đã dừng` },
   { keys: "Space", action: "Phát / Dừng" },
   { keys: "← / →", action: `Lùi / Tiến ${SEEK_LARGE_SEC} giây` },
   { keys: "Shift + ← / →", action: `Lùi / Tiến ${SEEK_SMALL_SEC} giây` },
@@ -40,7 +40,7 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "N", action: "Đánh dấu (bookmark) vị trí hiện tại và ghi chú — Enter để xong" },
   { keys: ", / .", action: "Nhảy tới bookmark trước / sau" },
   { keys: "Z", action: "Đổi mức phóng dạng sóng (toàn bài / 30 giây / 10 giây)" },
-  { keys: "P", action: "Nghe lại câu lời thoại đang phát (hoặc câu vừa hết)" },
+  { keys: "P", action: "Nghe lại câu đang phát hoặc vừa hết; trong Nghe chép, nghe lại đoạn đang chép" },
   { keys: "T", action: "Bật / Tắt tự dừng sau mỗi câu lời thoại" },
   { keys: "V", action: "Lưu từ mới (lấy chữ đang bôi đen và câu đang phát)" },
   { keys: "?", action: "Hiện / Ẩn bảng phím tắt" },
@@ -65,9 +65,9 @@ export const DICTATION_AUTO_NEXT_MS = 900;
 /** Keys of the dictation box; keep in sync with docs/PROJECT.md. */
 export const DICTATION_SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Enter", action: "Kiểm tra: hiện từ đúng và dấu sao cho từ sai hoặc thiếu. Đúng hết thì Enter để đi tiếp" },
-  { keys: "Shift + Enter", action: "Nghe lại câu" },
+  { keys: "Shift + Enter", action: "Nghe lại từ đầu đoạn đang chép" },
   { keys: "Tab", action: "Gợi ý 1 từ tiếp theo (Shift + Tab để rời ô gõ)" },
-  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây` },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Đang phát: lùi ${CTRL_REWIND_SEC} giây trong đoạn. Đã dừng: nghe lại từ đầu đoạn` },
 ];
 
 /** Keys of the flashcard review screen; keep in sync with docs/PROJECT.md. */

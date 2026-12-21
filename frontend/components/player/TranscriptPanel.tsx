@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import type { LoopState } from "@/hooks/useAudioPlayer";
+import type { AudioPlayer, LoopState } from "@/hooks/useAudioPlayer";
 import type { TranscriptState } from "@/hooks/useListenData";
 import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { cx } from "@/lib/cx";
@@ -43,6 +43,7 @@ interface TranscriptPanelProps {
   onToggleAutoPause: () => void;
   seekTo: (time: number) => void;
   playRange: (start: number, end: number) => void;
+  dictation: Pick<AudioPlayer["actions"], "selectDictation" | "replayDictation">;
   audioRef: RefObject<HTMLAudioElement | null>;
   loop: LoopState;
   className?: string;
@@ -169,7 +170,8 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
               lines={lines}
               wordStarts={wordStarts}
               startIndex={Math.max(0, current)}
-              playRange={playRange}
+              selectDictation={props.dictation.selectDictation}
+              replayDictation={props.dictation.replayDictation}
             />
           )}
         </div>

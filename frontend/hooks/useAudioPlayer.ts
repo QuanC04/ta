@@ -21,6 +21,12 @@ export interface AudioPlayerOptions {
   onDuration?: (duration: number) => void;
 }
 
+export interface DictationRange {
+  start: number;
+  end: number;
+  onManualPlayback: () => void;
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const roundRate = (rate: number) => Math.round(clamp(rate, RATE_MIN, RATE_MAX) * 100) / 100;
 
@@ -49,6 +55,8 @@ export function useAudioPlayer({
   const loopRef = useRef(loop);
   /** When set, playback pauses on reaching this time (one line, auto-pause per line). */
   const pauseAtRef = useRef<number | null>(null);
+  // Unlike a one-shot clip, the selected exercise survives a pause, rewind or replay.
+  const dictationRef = useRef<DictationRange | null>(null);
   const initial = useRef({ position: initialPosition, rate: roundRate(initialRate), autoPlay, onDuration });
 
   useEffect(() => {
@@ -64,7 +72,8 @@ export function useAudioPlayer({
     const audio = audioRef.current;
     if (!audio || audio.paused) return;
     const { a, b, enabled, repeat, played } = loopRef.current;
-    if (enabled && a !== null && b !== null && audio.currentTime >= b) {
+    const exercise = dictationRef.current;
+    if (!exercise && enabled && a !== null && b !== null && audio.currentTime >= b) {
       if (played < repeat) {
         audio.currentTime = a;
         setLoop((l) => ({ ...l, played: l.played + 1 }));
@@ -72,7 +81,8 @@ export function useAudioPlayer({
         setLoop((l) => ({ ...l, enabled: false, played: 1 })); // done: play on past B
       }
     }
-    const pauseAt = pauseAtRef.current;
+    // A vocabulary preview can temporarily play outside the selected exercise.
+    const pauseAt = pauseAtRef.current ?? exercise?.end ?? null;
     if (pauseAt !== null && audio.currentTime >= pauseAt) {
       pauseAtRef.current = null;
       audio.pause();
@@ -93,7 +103,7 @@ export function useAudioPlayer({
       setDuration(d);
       if (applied) return;
       applied = true;
-      const start = initial.current.position;
+      const start = dictationRef.current?.start ?? initial.current.position;
       if (start > 0 && start < d - 1) audio.currentTime = start;
       audio.playbackRate = initial.current.rate;
       audio.preservesPitch = true; // slower speech, same voice
@@ -157,20 +167,70 @@ export function useAudioPlayer({
     return () => cancelAnimationFrame(frame);
   }, [playing, checkStops]);
 
-  const togglePlay = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) audio.play().catch(() => setError("Trình duyệt chặn phát âm thanh, hãy bấm nút Phát."));
-    else audio.pause();
+  const play = useCallback(() => {
+    audioRef.current?.play().catch((e: unknown) => {
+      // Switching exercises or pausing during a pending play() cancels it normally.
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setError("Trình duyệt chặn phát âm thanh, hãy bấm nút Phát.");
+    });
   }, []);
 
-  const seekTo = useCallback((time: number) => {
+  const seekAudio = useCallback((time: number) => {
     const audio = audioRef.current;
     if (!audio) return;
     const max = Number.isFinite(audio.duration) ? audio.duration : time;
     audio.currentTime = clamp(time, 0, max);
     setCurrentTime(audio.currentTime);
   }, []);
+
+  const seekTo = useCallback((time: number) => {
+    const exercise = dictationRef.current;
+    if (exercise) {
+      exercise.onManualPlayback();
+      pauseAtRef.current = null;
+      time = clamp(time, exercise.start, exercise.end);
+      if (time === exercise.end) audioRef.current?.pause();
+    }
+    seekAudio(time);
+  }, [seekAudio]);
+
+  const togglePlay = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const exercise = dictationRef.current;
+    exercise?.onManualPlayback();
+    if (!audio.paused) return audio.pause();
+    if (exercise && pauseAtRef.current === null &&
+        (audio.ended || audio.currentTime < exercise.start || audio.currentTime >= exercise.end)) {
+      seekAudio(exercise.start);
+    }
+    play();
+  }, [play, seekAudio]);
+
+  const selectDictation = useCallback((exercise: DictationRange | null) => {
+    const audio = audioRef.current;
+    dictationRef.current = exercise;
+    pauseAtRef.current = null;
+    if (exercise) {
+      seekAudio(exercise.start);
+      play();
+    } else {
+      audio?.pause();
+    }
+    return () => {
+      dictationRef.current = null;
+      pauseAtRef.current = null;
+      audio?.pause();
+    };
+  }, [play, seekAudio]);
+
+  const replayDictation = useCallback(() => {
+    const exercise = dictationRef.current;
+    if (!exercise) return false;
+    seekTo(exercise.start);
+    play();
+    return true;
+  }, [play, seekTo]);
 
   const seekBy = useCallback(
     (delta: number) => {
@@ -241,13 +301,11 @@ export function useAudioPlayer({
   /** Play from `start` and pause at `end`: one transcript line. */
   const playRange = useCallback(
     (start: number, end: number) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-      seekTo(start);
+      seekAudio(start);
       pauseAtRef.current = end;
-      audio.play().catch(() => setError("Trình duyệt chặn phát âm thanh, hãy bấm nút Phát."));
+      play();
     },
-    [seekTo],
+    [play, seekAudio],
   );
 
   const setRepeat = useCallback((repeat: number) => setLoop((l) => ({ ...l, repeat, played: 1 })), []);
@@ -271,6 +329,8 @@ export function useAudioPlayer({
       setRepeat,
       setPauseAt,
       playRange,
+      selectDictation,
+      replayDictation,
     },
   };
 }

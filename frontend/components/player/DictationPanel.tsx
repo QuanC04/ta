@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AudioPlayer } from "@/hooks/useAudioPlayer";
 import { useDictationResults } from "@/hooks/useDictationResults";
 import type { TranscriptLine } from "@/lib/api";
 import { compareDictation, expectedWords, isPerfect, ownWordCount } from "@/lib/dictation";
@@ -14,12 +15,11 @@ import { DictationProgressBar } from "./dictation/DictationProgressBar";
 import { MaskedLine } from "./dictation/MaskedLine";
 import { LineTranslation } from "./LineTranslation";
 
-interface DictationPanelProps {
+interface DictationPanelProps extends Pick<AudioPlayer["actions"], "selectDictation" | "replayDictation"> {
   trackId: number;
   lines: TranscriptLine[];
   wordStarts: (number[] | null)[];
   startIndex: number;
-  playRange: (start: number, end: number) => void;
 }
 
 const NO_WORDS: ReadonlySet<number> = new Set();
@@ -30,7 +30,7 @@ function clearTimer(timer: { current: number | null }) {
 }
 
 /** Keep the answer private until a check or an explicit hint. Only unassisted words earn credit. */
-export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRange }: DictationPanelProps) {
+export function DictationPanel({ trackId, lines, wordStarts, startIndex, selectDictation, replayDictation }: DictationPanelProps) {
   const [index, setIndex] = useState(startIndex);
   const [part, setPart] = useState(0);
   const parts = useMemo(() => timedDictationParts(lines[index], wordStarts[index]), [lines, wordStarts, index]);
@@ -47,12 +47,15 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
   const [revealed, setRevealed] = useState(false);
   const [hinted, setHinted] = useState<ReadonlySet<number>>(NO_WORDS);
   const [autoNext, setAutoNext] = useState(true);
+  const [advancing, setAdvancing] = useState(false);
   const [scores, setScores] = useState<Map<number, number>>(new Map());
   const box = useRef<HTMLTextAreaElement>(null);
   const nextTimer = useRef<number | null>(null);
   const resultBox = useRef<HTMLDivElement>(null);
   const line = parts[part];
-  const playable = line?.startSec != null && line.endSec != null;
+  const start = line?.startSec;
+  const end = line?.endSec;
+  const playable = start != null && end != null;
   const step = practice ? practice.indexOf(index) : index;
   const stepCount = practice ? practice.length : lines.length;
   const lineAt = (s: number) => (practice ? practice[s] : s);
@@ -69,16 +72,21 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
   );
   const solved = checked && isPerfect(comparison);
 
+  const cancelAdvance = useCallback(() => {
+    clearTimer(nextTimer);
+    setAdvancing(false);
+  }, []);
+
   const play = () => {
-    if (line?.startSec != null && line.endSec != null) playRange(line.startSec, line.endSec);
+    replayDictation();
     box.current?.focus();
   };
 
-  // Moving to a line plays it once (the parent remounts this panel per track).
+  // Use the selected part, not the transcript line under the playhead at its end.
   useEffect(() => {
-    play();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the exercise changes
-  }, [index, part]);
+    box.current?.focus();
+    return selectDictation(playable ? { start, end, onManualPlayback: cancelAdvance } : null);
+  }, [index, part, start, end, playable, selectDictation, cancelAdvance]);
 
   // No pending move to the next line once the panel is gone.
   useEffect(() => () => clearTimer(nextTimer), []);
@@ -111,7 +119,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
       saved.current = false;
     }
     beforeAnswer.current = null;
-    clearTimer(nextTimer);
+    cancelAdvance();
     if (next === index && nextPart === part) play();
     setIndex(next);
     setPart(nextPart);
@@ -122,7 +130,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
   };
 
   const type = (value: string) => {
-    clearTimer(nextTimer);
+    cancelAdvance();
     setTyped(value);
     setChecked(false);
   };
@@ -135,7 +143,10 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
     box.current?.focus();
     if (!isPerfect(comparison) || solved) return;
     save(lastPart);
-    if (autoNext && !isLast) nextTimer.current = window.setTimeout(forward, DICTATION_AUTO_NEXT_MS);
+    if (autoNext && !isLast) {
+      setAdvancing(true);
+      nextTimer.current = window.setTimeout(forward, DICTATION_AUTO_NEXT_MS);
+    }
   };
 
   /** Opens the first word that is neither typed right nor hinted yet. */
@@ -153,7 +164,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
   };
 
   const stopPractice = () => {
-    clearTimer(nextTimer);
+    cancelAdvance();
     setPractice(null);
   };
 
@@ -211,7 +222,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
           else if (solved) forward();
           else check();
         }}
-        placeholder={`Gõ lại câu vừa nghe… (Enter: kiểm tra · Shift+Enter: nghe lại · Tab: gợi ý 1 từ · Ctrl: lùi ${CTRL_REWIND_SEC}s)`}
+        placeholder={`Gõ lại câu vừa nghe… (Enter: kiểm tra · Shift+Enter: nghe lại · Tab: gợi ý 1 từ · Ctrl: lùi ${CTRL_REWIND_SEC}s khi phát, nghe lại khi dừng)`}
         aria-label="Gõ lại câu vừa nghe"
         // A phone keyboard must not fix spelling or suggest words: that would type the answer.
         autoComplete="off"
@@ -229,7 +240,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
               {hinted.size > 0 && ` (dùng ${hinted.size} gợi ý)`}{" "}
               {isLast
                 ? `${practice ? "Xong các câu hay sai" : "Xong bài"} · trung bình ${average ?? 100}% trên ${scores.size} câu.`
-                : autoNext
+                : advancing
                   ? "Đang chuyển tiếp…"
                   : "Enter để đi tiếp."}
             </Notice>
@@ -272,7 +283,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, playRan
             checked={autoNext}
             onChange={(e) => {
               setAutoNext(e.target.checked);
-              if (!e.target.checked) clearTimer(nextTimer);
+              if (!e.target.checked) cancelAdvance();
             }}
           />
           Tự sang câu khi đúng hết

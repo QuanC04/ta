@@ -173,7 +173,7 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 
 | Phím | Chức năng |
 |---|---|
-| **Ctrl** (nhấn rồi thả, không kèm phím khác) | Lùi 3 giây — dùng được cả khi đang gõ chữ |
+| **Ctrl** (nhấn rồi thả, không kèm phím khác) | Lùi 3 giây — dùng được cả khi đang gõ chữ. Riêng Nghe chép: nếu đã dừng, nghe lại đoạn đang chép |
 | Space | Phát / Dừng |
 | ← / → | Lùi / Tiến 5 giây |
 | Shift + ← / → | Lùi / Tiến 2 giây |
@@ -187,7 +187,7 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 | N | Đánh dấu (bookmark) vị trí hiện tại, con trỏ nhảy vào ô ghi chú — Enter để xong |
 | `,` / `.` | Nhảy tới bookmark trước / sau |
 | Z | Đổi mức phóng dạng sóng: toàn bài → 30 giây → 10 giây |
-| P | Nghe lại câu lời thoại đang phát (hoặc câu vừa hết) |
+| P | Nghe lại câu lời thoại đang phát (hoặc câu vừa hết); trong Nghe chép, nghe lại đoạn đang chép |
 | T | Bật / Tắt tự dừng sau mỗi câu lời thoại |
 | V | Lưu từ mới: lấy chữ đang bôi đen làm từ, câu lời thoại chứa nó làm ví dụ và đoạn câu gốc (không có lời thoại thì lấy 4 giây trước – 1 giây sau); dừng phát để gõ nghĩa, Esc để đóng |
 | ? | Hiện / Ẩn bảng phím tắt |
@@ -221,9 +221,9 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 | Phím | Chức năng |
 |---|---|
 | Enter | Kiểm tra đoạn đang gõ: hiện từ đúng, che từ sai hoặc thiếu bằng dấu sao. Đúng hết thì có thể bấm Enter để đi tiếp |
-| Shift + Enter | Nghe lại câu |
+| Shift + Enter | Nghe lại từ đầu đoạn đang chép |
 | Tab | Gợi ý 1 từ tiếp theo (Shift + Tab vẫn rời khỏi ô gõ) |
-| Ctrl (nhấn rồi thả) | Lùi 3 giây |
+| Ctrl (nhấn rồi thả) | Đang phát: lùi 3 giây, tối đa tới đầu đoạn. Đã dừng hoặc hết đoạn: nghe lại từ đầu đoạn. Luôn dừng ở cuối đoạn đang chép |
 
 Danh sách phím này nằm ở `DICTATION_SHORTCUTS` (`frontend/lib/shortcuts.ts`), thời gian chờ trước khi tự sang câu là `DICTATION_AUTO_NEXT_MS` (0.9 giây).
 
@@ -353,6 +353,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Nghe chép**: giữ mốc đầu và cuối của đoạn đang chép khi tua và phát lại. Ctrl khi dừng phát lại từ đầu đoạn. Nếu đang chờ tự chuyển sau khi gõ đúng, thao tác nghe lại hủy lần chuyển đó; nhấn Enter để đi tiếp.
 - **Mở lời thoại ngay trong trang nghe**: Thêm/Sửa lời thoại và Khớp thời gian dùng lại dữ liệu của trình phát. Riêng hai yêu cầu tải bài và lời thoại có giới hạn 15 giây mỗi lần, kể cả thời gian chờ Render; khi lỗi có nút Thử lại. Trình sửa chỉ mở sau khi có dữ liệu hoặc máy chủ báo chưa có lời thoại. Đã thử trên Chrome với bài 120001 từ Render (mở và tải lại, không sửa bài thật) và bản build với API giả lập ở 1366px và 375px (chặn chuyển trang, lưu, xóa, liên kết cũ, thử lại khi lỗi hoặc hết thời gian). Chưa triển khai bản sửa lên Vercel.
 - **Build frontend bằng pnpm** (21/12): đã sửa lỗi thiếu `tesseract.js-core/package.json` ở bước `prebuild`. Trên máy, `pnpm run build`, `npm run build` và `npm run lint` đều đạt. Cần xác nhận trên lần triển khai Vercel tiếp theo.
 - **Dịch Anh–Việt và Ctrl lùi 3 giây** (21/12): đã kiểm tra trên Chrome ở 1366px và 375px với âm thanh và API giả lập. Đã thử ẩn/hiện bản dịch, chuyển đoạn, trường hợp thiếu cấu hình và Ctrl trong ô gõ. Chưa gọi Gemini thật. Frontend và backend lint + build đạt; 198 unit test, 33 e2e đạt, 2 e2e cần MySQL bỏ qua.
@@ -406,3 +407,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-21: Thêm `POST /dictionary/translate` và nút Dịch cho Lời thoại, Nghe chép. Tách `CTRL_REWIND_SEC` khỏi bước tua bằng phím mũi tên: Ctrl lùi 3 giây khi nghe, gõ và khớp thời gian.
 - 2026-12-21: Sửa `frontend/scripts/copy-vendor-assets.mjs` để tìm `tesseract.js-core` từ thư mục của `tesseract.js`. Cách này hoạt động cả khi pnpm cài riêng các phụ thuộc gián tiếp như trên Vercel.
 - 2026-12-21: Nhánh `fix/open-transcript-in-player` — dùng `?edit=transcript` và lịch sử trình duyệt để mở trình sửa ngay trên trang nghe. `useListenData` chia sẻ bài và lời thoại, hủy lượt đọc quá hạn, cho phép thử lại yêu cầu bị lỗi. Lưu/xóa cập nhật ngay lời thoại khi quay về trình phát; liên kết `/listen/:id/transcript` cũ chuyển hướng 307. Frontend và backend lint + build đạt, 198 unit test và 33 e2e đạt, 2 e2e cần MySQL bỏ qua.
+- 2026-12-22: Sửa Ctrl trong Nghe chép: lùi 3 giây trong đoạn khi phát, nghe lại khi dừng. Tách mốc dừng của đoạn khỏi mốc dừng một lần, ưu tiên đoạn đang chép hơn lặp A-B và không áp dụng mốc cũ khi đổi câu hoặc rời tab.
