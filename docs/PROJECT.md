@@ -192,7 +192,7 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 | V | Lưu từ mới: lấy chữ đang bôi đen làm từ, câu lời thoại chứa nó làm ví dụ và đoạn câu gốc (không có lời thoại thì lấy 4 giây trước – 1 giây sau); dừng phát để gõ nghĩa, Esc để đóng |
 | ? | Hiện / Ẩn bảng phím tắt |
 
-**Màn hình khớp thời gian** (`/listen/:id/transcript`, tab "2. Khớp thời gian"):
+**Màn hình khớp thời gian** (`/listen/:id?edit=transcript`, tab "2. Khớp thời gian"):
 
 | Phím | Chức năng |
 |---|---|
@@ -353,6 +353,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Mở lời thoại ngay trong trang nghe**: Thêm/Sửa lời thoại và Khớp thời gian dùng lại dữ liệu của trình phát. Riêng hai yêu cầu tải bài và lời thoại có giới hạn 15 giây mỗi lần, kể cả thời gian chờ Render; khi lỗi có nút Thử lại. Trình sửa chỉ mở sau khi có dữ liệu hoặc máy chủ báo chưa có lời thoại. Đã thử trên Chrome với bài 120001 từ Render (mở và tải lại, không sửa bài thật) và bản build với API giả lập ở 1366px và 375px (chặn chuyển trang, lưu, xóa, liên kết cũ, thử lại khi lỗi hoặc hết thời gian). Chưa triển khai bản sửa lên Vercel.
 - **Build frontend bằng pnpm** (21/12): đã sửa lỗi thiếu `tesseract.js-core/package.json` ở bước `prebuild`. Trên máy, `pnpm run build`, `npm run build` và `npm run lint` đều đạt. Cần xác nhận trên lần triển khai Vercel tiếp theo.
 - **Dịch Anh–Việt và Ctrl lùi 3 giây** (21/12): đã kiểm tra trên Chrome ở 1366px và 375px với âm thanh và API giả lập. Đã thử ẩn/hiện bản dịch, chuyển đoạn, trường hợp thiếu cấu hình và Ctrl trong ô gõ. Chưa gọi Gemini thật. Frontend và backend lint + build đạt; 198 unit test, 33 e2e đạt, 2 e2e cần MySQL bỏ qua.
 - **Đã xong**: Giai đoạn 1–5 (phần Nghe và phần Từ vựng), đã chạy thử trên trình duyệt với MySQL thật (riêng ghi âm shadowing và tiếng đọc text-to-speech chưa nghe thử được trong trình duyệt của app). Backend: 59 unit test, 13 e2e test đều đạt (2 e2e cần MySQL được bỏ qua khi chạy test). Frontend: lint + build đạt.
@@ -404,3 +405,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-21: `feature/dictation-practice` — ẩn dấu sao trước khi kiểm tra, gợi ý riêng bằng Tab. Tách câu dài theo cụm ý, dùng mốc từ cho đoạn nghe của bài đã lưu, gộp điểm theo câu gốc. Thêm nút đóng/mở lời thoại và lưu lựa chọn trên thiết bị.
 - 2026-12-21: Thêm `POST /dictionary/translate` và nút Dịch cho Lời thoại, Nghe chép. Tách `CTRL_REWIND_SEC` khỏi bước tua bằng phím mũi tên: Ctrl lùi 3 giây khi nghe, gõ và khớp thời gian.
 - 2026-12-21: Sửa `frontend/scripts/copy-vendor-assets.mjs` để tìm `tesseract.js-core` từ thư mục của `tesseract.js`. Cách này hoạt động cả khi pnpm cài riêng các phụ thuộc gián tiếp như trên Vercel.
+- 2026-12-21: Nhánh `fix/open-transcript-in-player` — dùng `?edit=transcript` và lịch sử trình duyệt để mở trình sửa ngay trên trang nghe. `useListenData` chia sẻ bài và lời thoại, hủy lượt đọc quá hạn, cho phép thử lại yêu cầu bị lỗi. Lưu/xóa cập nhật ngay lời thoại khi quay về trình phát; liên kết `/listen/:id/transcript` cũ chuyển hướng 307. Frontend và backend lint + build đạt, 198 unit test và 33 e2e đạt, 2 e2e cần MySQL bỏ qua.

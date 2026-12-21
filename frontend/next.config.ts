@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  redirects: () => [
+    { source: "/listen/:id/transcript", destination: "/listen/:id?edit=transcript", permanent: false },
+  ],
   turbopack: {
     rules: {
       "*.css": {

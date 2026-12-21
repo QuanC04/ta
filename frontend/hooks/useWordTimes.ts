@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getWordTimes, type WordTimes } from "@/lib/api";
-import type { TranscriptState } from "./useTranscript";
+import type { TranscriptState } from "./useListenData";
 
 /**
  * Undefined while loading, null on failure. Dictation needs a stable set of cuts before it plays.

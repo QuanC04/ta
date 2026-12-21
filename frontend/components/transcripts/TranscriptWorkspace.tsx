@@ -6,11 +6,9 @@ import {
   ApiError,
   audioSrc,
   deleteTranscript,
-  getTrack,
-  getTranscript,
-  saveProgress,
   saveTranscript,
   type Track,
+  type Transcript,
   type TranscribeResult,
   transcribeTrack,
   type TranscriptLine,
@@ -37,38 +35,29 @@ type Tab = "edit" | "sync";
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "Có lỗi xảy ra.");
 
-/** A track's transcript: fix the text, then sync it with the audio. */
-export function TranscriptWorkspace({ trackId }: { trackId: number }) {
-  const [track, setTrack] = useState<Track | null>(null);
-  const [label, setLabel] = useState("");
-  const [lines, setLines] = useState<TranscriptLine[]>([]);
-  const [exists, setExists] = useState(false);
+interface TranscriptWorkspaceProps {
+  track: Track;
+  initialTranscript: Transcript | null;
+  onTranscriptChange: (value: Transcript | null) => void;
+  onDuration: (durationSec: number) => void;
+  onBack: () => void;
+}
+
+/** Edit a local draft; only publish saved changes back to the player. */
+export function TranscriptWorkspace({ track, initialTranscript, onTranscriptChange, onDuration, onBack }: TranscriptWorkspaceProps) {
+  const trackId = track.id;
+  const [label, setLabel] = useState(initialTranscript?.label ?? "");
+  const [lines, setLines] = useState<TranscriptLine[]>(() =>
+    initialTranscript?.lines.map(({ speaker, text, startSec, endSec }) => ({ speaker, text, startSec, endSec })) ?? [],
+  );
+  const exists = initialTranscript !== null;
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<Tab>("edit");
+  const [tab, setTab] = useState<Tab>(() => lines.some((line) => line.startSec === null) ? "sync" : "edit");
   const [pasting, setPasting] = useState(false);
   const [importingPdf, setImportingPdf] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const toast = useToast();
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([getTrack(trackId), getTranscript(trackId)])
-      .then(([t, transcript]) => {
-        if (cancelled) return;
-        setTrack(t);
-        if (transcript) {
-          setExists(true);
-          setLabel(transcript.label ?? "");
-          setLines(transcript.lines.map(({ speaker, text, startSec, endSec }) => ({ speaker, text, startSec, endSec })));
-          if (transcript.lines.length > 0 && transcript.lines.some((l) => l.startSec === null)) setTab("sync");
-        }
-      })
-      .catch((e: unknown) => !cancelled && setMessage({ kind: "error", text: errorText(e) }));
-    return () => {
-      cancelled = true;
-    };
-  }, [trackId]);
 
   // Ask before leaving with unsaved changes.
   useEffect(() => {
@@ -150,9 +139,9 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
     const clean = lines.map((l) => ({ ...l, text: l.text.trim() })).filter((l) => l.text);
     setBusy(true);
     try {
-      const saved = await saveTranscript(trackId, label.trim() || null, withLineEnds(clean, track?.durationSec ?? null));
+      const saved = await saveTranscript(trackId, label.trim() || null, withLineEnds(clean, track.durationSec));
       setLines(saved.lines.map(({ speaker, text, startSec, endSec }) => ({ speaker, text, startSec, endSec })));
-      setExists(true);
+      onTranscriptChange(saved);
       setDirty(false);
       setMessage(null); // e.g. "Bấm Lưu…" no longer applies
       toast.success(`Đã lưu lời thoại (${saved.lines.length} dòng)`);
@@ -169,7 +158,8 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
       await deleteTranscript(trackId);
       setLines([]);
       setLabel("");
-      setExists(false);
+      setTab("edit");
+      onTranscriptChange(null);
       setDirty(false);
       setMessage(null);
       toast.success("Đã xóa lời thoại");
@@ -178,14 +168,17 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
     }
   };
 
-  if (!track) {
-    return <p className={message ? "text-danger-strong" : "text-ink-muted"}>{message?.text ?? "Đang tải…"}</p>;
-  }
-
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap gap-4 text-sm">
-        <BackLink href={`/listen/${trackId}`}>Về trang nghe</BackLink>
+        <BackLink
+          href={`/listen/${trackId}`}
+          onBack={() => {
+            if (!dirty || window.confirm("Bỏ các thay đổi chưa lưu và về trang nghe?")) onBack();
+          }}
+        >
+          Về trang nghe
+        </BackLink>
         {track.folderId && (
           <Link href={`/folders/${track.folderId}/transcripts`} className={`self-center ${linkClass}`}>
             Nhập từ PDF của thư mục
@@ -339,12 +332,7 @@ export function TranscriptWorkspace({ trackId }: { trackId: number }) {
           src={audioSrc(track)}
           lines={lines}
           onChange={change}
-          onDuration={(durationSec) => {
-            // The last line ends with the track: the duration must be known when saving.
-            if (track.durationSec !== null) return;
-            setTrack({ ...track, durationSec });
-            saveProgress(trackId, { durationSec }).catch(() => {});
-          }}
+          onDuration={onDuration}
         />
       ) : (
         <p className="text-sm text-ink-muted">Chưa có lời thoại để khớp thời gian.</p>

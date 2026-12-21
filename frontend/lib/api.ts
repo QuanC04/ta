@@ -136,7 +136,11 @@ export async function audioFetchUrl(trackId: number): Promise<string> {
 
 export const listTracks = () => request<Track[]>("/tracks", { cache: "no-store" });
 
-export const getTrack = (id: number) => request<Track>(`/tracks/${id}`, { cache: "no-store" });
+export async function getTrack(id: number, signal?: AbortSignal): Promise<Track> {
+  const track = await request<Track>(`/tracks/${id}`, { cache: "no-store", signal });
+  if (track?.id !== id) throw new ApiError("Không đọc được dữ liệu bài nghe.", 0);
+  return track;
+}
 
 export const deleteTrack = (id: number) => request<void>(`/tracks/${id}`, { method: "DELETE" });
 
@@ -284,9 +288,11 @@ export interface TranscriptSummary {
 export const listTranscriptSummaries = () => request<TranscriptSummary[]>("/transcripts", { cache: "no-store" });
 
 /** null when the track has no transcript yet. */
-export async function getTranscript(trackId: number): Promise<Transcript | null> {
+export async function getTranscript(trackId: number, signal?: AbortSignal): Promise<Transcript | null> {
   try {
-    return await request<Transcript>(`/tracks/${trackId}/transcript`, { cache: "no-store" });
+    const transcript = await request<Transcript>(`/tracks/${trackId}/transcript`, { cache: "no-store", signal });
+    if (!Array.isArray(transcript?.lines)) throw new ApiError("Không đọc được dữ liệu lời thoại.", 0);
+    return transcript;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;

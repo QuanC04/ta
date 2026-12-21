@@ -24,6 +24,7 @@ import {
 } from "@/lib/api";
 import { useToast } from "@/hooks/useToast";
 import { ocrLines } from "@/lib/pdf";
+import { transcriptHref } from "@/lib/search";
 import { playlistOf } from "@/lib/sort";
 import { autoSegments, linesToTranscript, segmentLines } from "@/lib/transcript";
 import { PdfReader } from "./PdfReader";
@@ -261,7 +262,7 @@ export function FolderTranscripts({ folderId }: { folderId: number }) {
               <ul className="mt-2 flex flex-col gap-1">
                 {created.map((c) => (
                   <li key={c.trackId}>
-                    <Link href={`/listen/${c.trackId}/transcript`} className="font-medium underline">
+                    <Link href={transcriptHref(c.trackId)} className="font-medium underline">
                       {tracks.find((t) => t.id === c.trackId)?.title}
                     </Link>{" "}
                     · {c.lines} dòng

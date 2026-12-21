@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { LoopState } from "@/hooks/useAudioPlayer";
-import type { TranscriptState } from "@/hooks/useTranscript";
+import type { TranscriptState } from "@/hooks/useListenData";
 import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { transcriptHref } from "@/lib/search";
 import { lineAt } from "@/lib/transcript";
 import { lineWordStarts } from "@/lib/word-times";
 import { Button } from "../ui/Button";
@@ -30,6 +31,7 @@ interface TranscriptPanelProps {
   onModeChange: (mode: TranscriptMode) => void;
   collapsed: boolean;
   onToggleTranscript: () => void;
+  onEditTranscript: () => void;
   trackId: number;
   transcript: TranscriptState;
   /** transcript lines with their ends filled in */
@@ -104,7 +106,15 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
         )}
         <span className="ml-auto text-xs text-ink-muted">
           {hasLines && `${synced}/${lines.length} câu đã khớp · `}
-          <Link href={`/listen/${trackId}/transcript`} className={linkClass}>
+          <Link
+            href={transcriptHref(trackId)}
+            prefetch={false}
+            onNavigate={(event) => {
+              event.preventDefault();
+              props.onEditTranscript();
+            }}
+            className={linkClass}
+          >
             {hasLines ? (synced < lines.length ? "Khớp thời gian" : "Sửa lời thoại") : "Thêm lời thoại"}
           </Link>
         </span>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { DictationProgress, Folder, Track, TranscriptSummary } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
+import { transcriptHref } from "@/lib/search";
 import { Badge } from "../ui/Badge";
 import { DictationBadge } from "./DictationBadge";
 import { Button } from "../ui/Button";
@@ -62,7 +63,7 @@ export function TrackRow({ track, folders, transcript, dictation, onRename, onMo
           {track.positionSec > 0 && ` · nghe đến ${formatTime(track.positionSec)}`}
           </span>
           {transcript && (
-            <Link href={`/listen/${track.id}/transcript`} title={transcript.label ?? undefined} className="hover:opacity-80">
+            <Link href={transcriptHref(track.id)} title={transcript.label ?? undefined} className="hover:opacity-80">
               <Badge tone={transcript.syncedCount === transcript.lineCount ? "success" : "honey"}>
                 {transcript.syncedCount === transcript.lineCount
                   ? "Có lời thoại"

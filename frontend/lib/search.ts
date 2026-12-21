@@ -14,6 +14,8 @@ export function foldText(text: string): string {
 
 export const matchesTitle = (title: string, query: string) => foldText(title).includes(foldText(query.trim()));
 
+export const transcriptHref = (trackId: number) => `/listen/${trackId}?edit=transcript`;
+
 /** The listen page, starting at `startSec` (a line found in a transcript) and playing from there. */
 export function listenHref(trackId: number, startSec: number | null): string {
   if (startSec === null) return `/listen/${trackId}`;

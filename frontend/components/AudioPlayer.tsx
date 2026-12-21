@@ -7,7 +7,7 @@ import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useListeningTimer } from "@/hooks/useListeningTimer";
 import { type PlaybackSnapshot, usePlaybackSave } from "@/hooks/usePlaybackSave";
 import { usePlayerFlash } from "@/hooks/usePlayerFlash";
-import { useTranscript } from "@/hooks/useTranscript";
+import type { TranscriptState } from "@/hooks/useListenData";
 import { useWaveform } from "@/hooks/useWaveform";
 import { useWordTimes } from "@/hooks/useWordTimes";
 import { formatPreciseTime, formatRate } from "@/lib/format";
@@ -42,6 +42,8 @@ import { Notice } from "./ui/Notice";
 const TRANSCRIPT_HIDDEN_KEY = "ta.transcriptHidden";
 
 interface AudioPlayerProps {
+  transcript: TranscriptState;
+  onEditTranscript: (snapshot: PlaybackSnapshot) => void;
   trackId: number;
   trackTitle: string;
   src: string;
@@ -62,6 +64,8 @@ interface AudioPlayerProps {
  * docs/PROJECT.md.
  */
 export function AudioPlayer({
+  transcript,
+  onEditTranscript,
   trackId,
   trackTitle,
   src,
@@ -81,7 +85,6 @@ export function AudioPlayer({
   const { flash, show } = usePlayerFlash();
   const [showHelp, setShowHelp] = useState(false);
   const bookmarkTimes = marks.bookmarks.map((b) => b.timeSec);
-  const transcript = useTranscript(trackId);
   const [mode, setMode] = useState<TranscriptMode>("read");
   const [hideTranscript, setHideTranscript] = useState(() => {
     try {
@@ -343,6 +346,11 @@ export function AudioPlayer({
         onModeChange={setMode}
         collapsed={collapsed}
         onToggleTranscript={toggleTranscript}
+        onEditTranscript={() => {
+          const audio = audioRef.current;
+          audio?.pause();
+          onEditTranscript({ positionSec: audio?.currentTime ?? currentTime, playbackRate: rate });
+        }}
         className={collapsed ? "" : "lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-2rem)] lg:self-start"}
         trackId={trackId}
         transcript={transcript}
