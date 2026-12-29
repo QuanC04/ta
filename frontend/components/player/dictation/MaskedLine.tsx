@@ -18,27 +18,34 @@ interface MaskedLineProps {
   hinted: ReadonlySet<number>;
   /** Show every word (the answer). */
   showAll: boolean;
+  onEdit: (at: number) => void;
 }
 
 /** Before checking, explicit hints reveal only the requested words, never the gaps. */
-export function MaskedLine({ comparison, checked, hinted, showAll }: MaskedLineProps) {
+export function MaskedLine({ comparison, checked, hinted, showAll, onEdit }: MaskedLineProps) {
   return (
     <p className="flex flex-wrap gap-x-1 gap-y-2 rounded-control bg-sunken p-3 text-lg leading-snug wrap-anywhere shadow-well">
       {!checked && <b className="self-center text-sm">{showAll ? "Đáp án:" : "Gợi ý:"}</b>}
       {comparison.words.map((entry, i) => {
         if (entry.kind === "extra") {
-          return checked && <s key={i} className="text-danger-strong" title="Từ thừa">{entry.typed}</s>;
+          return checked && (
+            <button key={i} type="button" onClick={() => onEdit(i)} className="cursor-pointer text-danger-strong" title="Xóa từ thừa">
+              <s>{entry.typed}</s>
+            </button>
+          );
         }
         const hint = hinted.has(entry.index);
         if (!checked && !showAll && !hint) return null;
-        const state: WordState = hint ? "hinted" : checked && entry.kind === "ok" ? "correct" : showAll ? "shown" : "hidden";
+        const state: WordState = checked && entry.kind === "ok" ? "correct" : hint ? "hinted" : showAll ? "shown" : "hidden";
+        if (entry.kind === "ok") return <span key={i} className={STYLES[state]}>{entry.word}</span>;
         return (
-          <span key={i}>
-            {checked && entry.kind === "wrong" && <s className="mr-1 text-danger-strong" title="Từ sai">{entry.typed}</s>}
+          <button key={i} type="button" onClick={() => onEdit(i)} title="Điền từ đúng vào ô gõ"
+            className="cursor-pointer rounded-md hover:bg-honey-soft pointer-coarse:min-h-9">
+            {checked && entry.kind === "wrong" && <s className="mr-1 text-danger-strong">{entry.typed}</s>}
             <span className={cx("rounded-md px-0.5", STYLES[state])}>
               {state === "hidden" ? maskWord(entry.word) : entry.word}
             </span>
-          </span>
+          </button>
         );
       })}
     </p>

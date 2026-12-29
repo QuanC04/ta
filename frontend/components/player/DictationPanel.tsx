@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AudioPlayer } from "@/hooks/useAudioPlayer";
 import { useDictationResults } from "@/hooks/useDictationResults";
-import type { TranscriptLine } from "@/lib/api";
-import { compareDictation, expectedWords, isPerfect, ownWordCount } from "@/lib/dictation";
+import type { WaveformState } from "@/hooks/useWaveform";
+import type { TranscriptLine, WordTimes } from "@/lib/api";
+import { compareDictation, editDictation, expectedWords, isPerfect, ownWordCount } from "@/lib/dictation";
+import { nameToken, transcriptNames } from "@/lib/dictation-names";
 import { CTRL_REWIND_SEC, DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS } from "@/lib/shortcuts";
-import { timedDictationParts } from "@/lib/transcript";
+import { dictationLines, timedDictationParts } from "@/lib/transcript";
 import { Button } from "../ui/Button";
 import { fieldClass } from "../ui/field-styles";
 import { Kbd } from "../ui/Kbd";
@@ -18,7 +20,8 @@ import { LineTranslation } from "./LineTranslation";
 interface DictationPanelProps extends Pick<AudioPlayer["actions"], "selectDictation" | "replayDictation"> {
   trackId: number;
   lines: TranscriptLine[];
-  wordStarts: (number[] | null)[];
+  wordTimes: WordTimes | null;
+  waveform: WaveformState;
   startIndex: number;
 }
 
@@ -30,10 +33,14 @@ function clearTimer(timer: { current: number | null }) {
 }
 
 /** Keep the answer private until a check or an explicit hint. Only unassisted words earn credit. */
-export function DictationPanel({ trackId, lines, wordStarts, startIndex, selectDictation, replayDictation }: DictationPanelProps) {
+export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex, selectDictation, replayDictation }: DictationPanelProps) {
   const [index, setIndex] = useState(startIndex);
   const [part, setPart] = useState(0);
-  const parts = useMemo(() => timedDictationParts(lines[index], wordStarts[index]), [lines, wordStarts, index]);
+  // Late waveform downloads must not restart playback or move a cut during practice.
+  const [wave] = useState(() => waveform.status === "ready" ? waveform : null);
+  const times = wordTimes?.lines.length === lines.length ? wordTimes : null;
+  const clips = useMemo(() => dictationLines(lines, times, wave), [lines, times, wave]);
+  const parts = useMemo(() => timedDictationParts(clips[index], times?.lines[index], wave), [clips, times, wave, index]);
   const partCounts = useRef(new Map<number, number>());
   /** The lines to go through when practising the weak ones again; null: the whole transcript. */
   const [practice, setPractice] = useState<number[] | null>(null);
@@ -65,6 +72,15 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, selectD
   const weak = useMemo(() => results?.weak.filter((p) => p < lines.length) ?? [], [results, lines.length]);
 
   const words = useMemo(() => (line ? expectedWords(line.text) : []), [line]);
+  const names = useMemo(() => transcriptNames(lines), [lines]);
+  const visibleHints = useMemo(() => {
+    const visible = new Set(hinted);
+    words.forEach((word, i) => {
+      const name = nameToken(word);
+      if (names.has(name) || names.has(name.toLowerCase())) visible.add(i);
+    });
+    return visible;
+  }, [words, names, hinted]);
   const comparison = useMemo(() => compareDictation(line?.text ?? "", typed), [line, typed]);
   const correct = useMemo(
     () => new Set(comparison.words.flatMap((w) => (w.kind === "ok" ? [w.index] : []))),
@@ -151,8 +167,22 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, selectD
 
   /** Opens the first word that is neither typed right nor hinted yet. */
   const hint = () => {
-    const next = words.findIndex((_, i) => !correct.has(i) && !hinted.has(i));
+    const next = words.findIndex((_, i) => !correct.has(i) && !visibleHints.has(i));
     if (next >= 0) setHinted((h) => new Set(h).add(next));
+  };
+
+  const fill = (at: number) => {
+    const edit = editDictation(typed, comparison, at);
+    if (!edit) return;
+    const { hint, text, caret } = edit;
+    if (hint !== null) setHinted((h) => new Set(h).add(hint));
+    cancelAdvance();
+    setTyped(text);
+    if (isPerfect(compareDictation(line.text, text))) setChecked(false);
+    box.current?.focus();
+    requestAnimationFrame(() => {
+      if (box.current?.value === text) box.current.setSelectionRange(caret, caret);
+    });
   };
 
   const average = scores.size ? Math.round([...scores.values()].reduce((a, b) => a + b, 0) / scores.size) : null;
@@ -232,7 +262,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, selectD
         className={`${fieldClass} p-3 text-base leading-relaxed`}
       />
 
-      {(checked || revealed || hinted.size > 0) && (
+      {(checked || revealed || visibleHints.size > 0) && (
         <div ref={resultBox} role="status" className="flex flex-col gap-2">
           {solved ? (
             <Notice tone="success" className="animate-fade-in">
@@ -249,7 +279,7 @@ export function DictationPanel({ trackId, lines, wordStarts, startIndex, selectD
               <b className="text-honey-strong">Chưa đúng</b> · đúng {comparison.correct}/{comparison.total} từ
             </p>
           )}
-          <MaskedLine comparison={comparison} checked={checked} hinted={hinted} showAll={revealed} />
+          <MaskedLine comparison={comparison} checked={checked} hinted={visibleHints} showAll={revealed} onEdit={fill} />
         </div>
       )}
 

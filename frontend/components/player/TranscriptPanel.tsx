@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { AudioPlayer, LoopState } from "@/hooks/useAudioPlayer";
 import type { TranscriptState } from "@/hooks/useListenData";
+import type { WaveformState } from "@/hooks/useWaveform";
 import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { transcriptHref } from "@/lib/search";
@@ -38,6 +39,7 @@ interface TranscriptPanelProps {
   lines: TranscriptLine[];
   /** When each word is said: the playing line then lights up word by word. */
   wordTimes: WordTimes | null | undefined;
+  waveform: WaveformState;
   currentTime: number;
   autoPause: boolean;
   onToggleAutoPause: () => void;
@@ -168,7 +170,8 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
               key={trackId}
               trackId={trackId}
               lines={lines}
-              wordStarts={wordStarts}
+              wordTimes={wordTimes}
+              waveform={props.waveform}
               startIndex={Math.max(0, current)}
               selectDictation={props.dictation.selectDictation}
               replayDictation={props.dictation.replayDictation}

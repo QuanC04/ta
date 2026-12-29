@@ -19,18 +19,15 @@ export interface DictationResult {
 }
 
 /** Words as displayed (with punctuation) and the form they are compared in. */
-function words(text: string): { shown: string; key: string }[] {
-  return text
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((shown) => ({
-      shown,
-      key: shown
-        .toLowerCase()
-        .replace(/[’‘]/g, "'")
-        .replace(/[^a-z0-9']/g, ""),
-    }))
-    .filter((w) => w.key);
+function words(text: string) {
+  return Array.from(text.matchAll(/\S+/g), ({ 0: shown, index }) => ({
+    index,
+    shown,
+    key: shown
+      .toLowerCase()
+      .replace(/[’‘]/g, "'")
+      .replace(/[^a-z0-9']/g, ""),
+  })).filter((w) => w.key);
 }
 
 /**
@@ -76,6 +73,23 @@ export function compareDictation(expected: string, typed: string): DictationResu
 /** The words of a line as shown (with punctuation), in the order `compareDictation` counts them. */
 export function expectedWords(text: string): string[] {
   return words(text).map((w) => w.shown);
+}
+
+/** Use the comparison's alignment so repeated words and punctuation keep their positions. */
+export function editDictation(typed: string, comparison: DictationResult, at: number) {
+  const entry = comparison.words[at];
+  if (!entry || entry.kind === "ok") return null;
+  const offset = comparison.words.slice(0, at).filter((w) => w.kind !== "missing").length;
+  const token = words(typed)[offset];
+  const start = token?.index ?? typed.length;
+  const end = start + (entry.kind === "missing" ? 0 : token?.shown.length ?? 0);
+  const left = typed.slice(0, start);
+  const right = typed.slice(end);
+  if (entry.kind === "extra") {
+    return { text: left + right.trimStart(), caret: start, hint: null };
+  }
+  const prefix = left + (/\S$/.test(left) ? " " : "") + entry.word;
+  return { text: prefix + (/^\S/.test(right) ? " " : "") + right, caret: prefix.length, hint: entry.index };
 }
 
 /** "I'd" → "*'*", "room." → "****.": letters and digits hidden, punctuation kept. */

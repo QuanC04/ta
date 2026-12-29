@@ -1,6 +1,6 @@
 /** Turning raw text (subtitles, plain text, PDF / OCR lines) into transcript lines. */
 
-import type { DocumentSegment, HeardWord, TranscriptLine } from "./api";
+import type { DocumentSegment, HeardWord, TranscriptLine, WordTimes } from "./api";
 
 /** Speaking speed used to guess which MP3 a block of text belongs to. */
 export const WORDS_PER_MINUTE = 150;
@@ -241,9 +241,63 @@ export function splitForDictation(text: string): string[] {
   return joined;
 }
 
-/** Practise a saved line in parts without changing its position or guessing audio boundaries. */
-export function timedDictationParts(line: TranscriptLine, starts: readonly number[] | null): TranscriptLine[] {
-  if (!starts || line.startSec === null || line.endSec === null || starts.length !== wordsOf(line.text).length) return [line];
+type Wave = { peaks: Uint8Array; pointsPerSec: number };
+type Span = [number, number] | null;
+const CUT_SEARCH_SEC = 0.18;
+const MIN_CLIP_SEC = 0.12;
+const QUIET_RATIO = 0.2;
+
+/** Two adjacent quiet bins leave room on both sides for the player's pause latency. */
+function quietCut(wave: Wave | null, target: number, low: number, high: number) {
+  if (!wave) return target;
+  const { peaks, pointsPerSec: rate } = wave;
+  const first = Math.max(1, Math.ceil(Math.max(low, target - CUT_SEARCH_SEC) * rate));
+  const last = Math.min(peaks.length - 1, Math.floor(Math.min(high, target + CUT_SEARCH_SEC) * rate));
+  let loudest = 0;
+  for (let i = first - 1; i <= last; i++) loudest = Math.max(loudest, peaks[i]);
+  let best = target;
+  let distance = Infinity;
+  for (let i = first; i <= last; i++) {
+    const delta = Math.abs(i / rate - target);
+    if (Math.max(peaks[i - 1], peaks[i]) <= loudest * QUIET_RATIO && delta < distance) {
+      best = i / rate;
+      distance = delta;
+    }
+  }
+  return best;
+}
+
+/** Word highlighting leads speech. Undo that offset only for playback, between two known words. */
+function speechCut(left: Span, right: Span, wave: Wave | null) {
+  if (!left || !right || left[0] >= right[0] || left[1] > right[0]) return null;
+  const low = left[0] + WHISPER_LEAD_SEC + Math.min(MIN_CLIP_SEC, (left[1] - left[0]) / 2);
+  const high = right[0] + WHISPER_LEAD_SEC + Math.min(MIN_CLIP_SEC, (right[1] - right[0]) / 2);
+  const target = Math.max(right[0], (left[1] + right[0]) / 2 + WHISPER_LEAD_SEC);
+  return quietCut(wave, target, low, high);
+}
+
+/** Adjacent exercises share one cut. Preserve explicit gaps and hand-adjusted timestamps. */
+export function dictationLines(lines: TranscriptLine[], times: WordTimes | null, wave: Wave | null) {
+  if (!times || times.lines.length !== lines.length) return lines;
+  const result = lines.map((line) => ({ ...line }));
+  for (let i = 1; i < result.length; i++) {
+    const prev = result[i - 1];
+    const next = result[i];
+    const left = times.lines[i - 1];
+    const right = times.lines[i];
+    if (prev.startSec === null || next.endSec === null || next.startSec === null ||
+        prev.endSec !== next.startSec || right[0]?.[0] !== next.startSec ||
+        left.length !== wordsOf(prev.text).length || right.length !== wordsOf(next.text).length) continue;
+    const cut = speechCut(left[left.length - 1], right[0], wave);
+    if (cut === null || cut <= prev.startSec + MIN_CLIP_SEC || cut >= next.endSec - MIN_CLIP_SEC) continue;
+    prev.endSec = next.startSec = cut;
+  }
+  return result;
+}
+
+/** Keep the whole line if a proposed split lacks reliable word boundaries. */
+export function timedDictationParts(line: TranscriptLine, spans: Span[] | undefined, wave: Wave | null): TranscriptLine[] {
+  if (!spans || line.startSec === null || line.endSec === null || spans.length !== wordsOf(line.text).length) return [line];
   const parts = splitForDictation(line.text);
   if (parts.length < 2) return [line];
   const result: TranscriptLine[] = [];
@@ -251,8 +305,8 @@ export function timedDictationParts(line: TranscriptLine, starts: readonly numbe
   let offset = 0;
   for (const text of parts) {
     offset += wordsOf(text).length;
-    const endSec = offset === starts.length ? line.endSec : starts[offset];
-    if (!(endSec > startSec && endSec <= line.endSec)) return [line];
+    const endSec = offset === spans.length ? line.endSec : speechCut(spans[offset - 1], spans[offset], wave);
+    if (endSec === null || endSec <= startSec + MIN_CLIP_SEC || endSec > line.endSec) return [line];
     result.push({ ...line, text, startSec, endSec });
     startSec = endSec;
   }

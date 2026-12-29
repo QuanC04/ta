@@ -362,6 +362,7 @@ export function AudioPlayer({
         transcript={transcript}
         lines={lines}
         wordTimes={wordTimes}
+        waveform={waveform}
         currentTime={currentTime}
         autoPause={autoPause}
         onToggleAutoPause={() => setAutoPause((v) => !v)}

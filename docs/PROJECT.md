@@ -287,7 +287,8 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
 - [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl vẫn lùi 3s khi đang gõ), so sánh và chấm điểm, đánh dấu từ sai / thiếu
 - [x] Nghe chép kiểu dailydictation.com:
   - Khi gõ chưa hiện số từ hay dấu sao. **Kiểm tra / Enter** hiện kết quả dưới ô gõ, kể cả khi để trống: từ đúng màu xanh, từ sai hoặc thiếu che bằng dấu sao, chữ gõ sai hoặc thừa bị gạch. Gõ tiếp thì ẩn kết quả.
-  - Kiểm tra không tính là gợi ý. **Tab** mở 1 từ tiếp theo (màu mật ong); trước khi kiểm tra chỉ hiện những từ đã xin gợi ý. **Hiện đáp án** mở cả đoạn.
+  - Kiểm tra không tính là gợi ý. **Tab** mở 1 từ tiếp theo (màu mật ong), bỏ qua tên đã hiện. **Hiện đáp án** mở cả đoạn.
+  - Tự gợi ý tên người trong đoạn. Bấm từ gạch ngang để sửa hoặc xóa từ thừa, bấm dấu sao hay gợi ý để điền từ đúng. Nhấn Enter để chấm lại.
   - Kiểm tra đúng hết thì báo "Chính xác!" và tự sang đoạn/câu sau (tắt được); có thể bấm nút chuyển tiếp để bỏ qua.
 - [x] **Tách câu vừa để nghe chép** (`splitForDictation` trong `frontend/lib/transcript.ts`), áp dụng khi nhập PDF, dán chữ, `.txt` (`.srt`/`.vtt` giữ nguyên dòng):
   - Mỗi câu một dòng, kể cả trong cùng một lượt nói (tên người nói giữ ở mọi mảnh, trang nghe chỉ hiện tên ở dòng đầu mỗi lượt).
@@ -355,6 +356,8 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Điểm ngắt Nghe chép**: giữa hai câu liền nhau có mốc tự động hoặc hai đoạn trong câu, dùng thời gian kết thúc từ trước và bắt đầu từ sau, bù 0,2 giây tô sáng sớm và ưu tiên khoảng lặng gần đó nếu dạng sóng đã tải khi mở tab. Giữ mốc đã chỉnh khác mốc tự động, khoảng nghỉ đặt riêng và lời thoại đã lưu. Thiếu mốc từ ở chỗ cần tách trong câu thì nghe cả câu.
+- **Nghe chép**: tên người được gợi ý dựa vào nhãn người nói, cách chào/giới thiệu và một số tên phổ biến. Tự gõ tên vẫn được điểm; bấm điền tính là dùng gợi ý.
 - **Tra từ và dịch câu**: ưu tiên Vilao GPT-5.6 Luna, dùng Gemini khi cần. Mỗi yêu cầu chưa có trong bộ nhớ đệm thử từng nhà cung cấp đã cấu hình tối đa một lần, theo thứ tự này.
 - **Thông báo kết nối**: chỉ hiện khi kiểm tra kết nối ban đầu. Dịch câu, tra từ và chạy Whisper chậm không làm hiện lại thông báo.
 - **Nghe chép**: giữ mốc đầu và cuối của đoạn đang chép khi tua và phát lại. Ctrl khi dừng phát lại từ đầu đoạn. Nếu đang chờ tự chuyển sau khi gõ đúng, thao tác nghe lại hủy lần chuyển đó; nhấn Enter để đi tiếp.
@@ -414,3 +417,5 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-22: Sửa Ctrl trong Nghe chép: lùi 3 giây trong đoạn khi phát, nghe lại khi dừng. Tách mốc dừng của đoạn khỏi mốc dừng một lần, ưu tiên đoạn đang chép hơn lặp A-B và không áp dụng mốc cũ khi đổi câu hoặc rời tab.
 - 2026-12-29: Sửa thông báo chờ máy chủ. Chỉ theo dõi `GET /` khi mở ứng dụng, dừng kiểm tra ngay khi API khác xác nhận máy chủ đã phản hồi. Thông báo nằm dưới thanh tab, không che nội dung khi cuộn.
 - 2026-12-29: Thêm Vilao làm nguồn tra từ và dịch chính, Gemini dự phòng. Thêm `VILAO_BASE_URL`, `VILAO_API_KEY`, `VILAO_MODEL` vào `backend/.env.example` và hiển thị nguồn tra từ tương ứng.
+- 2026-12-30: Thêm gợi ý tên người và thao tác bấm để sửa, điền hoặc xóa từng từ trong ô Nghe chép.
+- 2026-12-30: Tách mốc phát Nghe chép khỏi mốc tô sáng từ, dùng chung điểm ngắt cho hai đoạn liền nhau để giảm lẫn âm cuối câu trước vào đầu câu sau.
