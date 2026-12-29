@@ -5,11 +5,12 @@ import type { DocumentSegment, HeardWord, TranscriptLine, WordTimes } from "./ap
 /** Speaking speed used to guess which MP3 a block of text belongs to. */
 export const WORDS_PER_MINUTE = 150;
 
-/** Keep complete short sentences; aim for one breath per part of a longer sentence. */
-export const DICTATION_MIN_WORDS = 3;
-export const DICTATION_MAX_WORDS = 12;
+/** A short complete reply can stand alone. Timed speech takes priority over word count. */
+export const DICTATION_MAX_WORDS = 20;
 export const DICTATION_MIN_PART_WORDS = 4;
-const TARGET_WORDS = 8;
+const TARGET_SEC = 4;
+const PREFERRED_MAX_SEC = 5;
+const MAX_EXERCISE_SEC = 7;
 
 const TIME = String.raw`(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})`;
 const CUE_TIME = new RegExp(`^\\s*${TIME}\\s*-->\\s*${TIME}`);
@@ -180,6 +181,14 @@ export function linesToTranscript(raw: readonly string[]): TranscriptLine[] {
 
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
 
+type Wave = { peaks: Uint8Array; pointsPerSec: number };
+type Span = [number, number] | null;
+const CUT_SEARCH_SEC = 0.18;
+const MIN_CLIP_SEC = 0.12;
+const QUIET_RATIO = 0.2;
+const PHRASE_PAUSE_SEC = 0.35;
+const SPEECH_PADDING_SEC = 0.12;
+
 const CLAUSE_START = /^(?:and|but|or|so|because|although|while|when|where|which|who|if|unless|until|before|after|since|then|that)$/i;
 const PHRASE_START = /^(?:at|by|for|from|in|into|of|on|to|with|without|about|during|around|through|over)$/i;
 const NEEDS_NEXT = /^(?:a|an|the|this|these|those|my|your|his|her|our|their|i|you|we|he|she|they|it|is|are|was|were|be|have|has|will|can|would|could|should|not|very)$/i;
@@ -193,74 +202,84 @@ function breakCost(left: string, right: string): number {
   return 24;
 }
 
+/** Prefer 3–5 seconds without moving a natural break just to equalise two parts. */
+function durationCost(seconds: number) {
+  const distance = Math.abs(seconds - TARGET_SEC);
+  const outside = Math.max(0, distance - (PREFERRED_MAX_SEC - TARGET_SEC));
+  const overlong = Math.max(0, seconds - MAX_EXERCISE_SEC);
+  return distance + 3 * outside ** 2 + 30 * overlong ** 2;
+}
+
 /** Choose breaks together so a good early pause does not leave a tiny fragment at the end. */
-function cutLong(sentence: string): string[] {
+function cutLong(sentence: string, spans?: readonly Span[], wave: Wave | null = null): string[] {
   const words = wordsOf(sentence);
-  if (words.length <= DICTATION_MAX_WORDS) return [sentence];
+  const duration = (i: number, j: number) => {
+    const start = spans?.[i];
+    const end = spans?.[j - 1];
+    return start && end && end[1] > start[0] ? end[1] - start[0] : null;
+  };
+  const seconds = duration(0, words.length);
+  const fits = words.length <= DICTATION_MAX_WORDS && (seconds === null || seconds <= MAX_EXERCISE_SEC);
+  if (fits && (seconds === null || seconds <= PREFERRED_MAX_SEC)) return [sentence];
+  if (words.length < 2 * DICTATION_MIN_PART_WORDS) return [sentence];
+  // For a sentence that already fits, only a real clause pause justifies a split.
+  // A pause after a single introductory word must not force a cut somewhere else.
+  const breaks = new Array<number>(words.length + 1).fill(Infinity);
+  breaks[words.length] = 0;
+  for (let i = DICTATION_MIN_PART_WORDS; i <= words.length - DICTATION_MIN_PART_WORDS; i++) {
+    const phrase = breakCost(words[i - 1], words[i]);
+    if (!spans) {
+      breaks[i] = phrase;
+      continue;
+    }
+    const left = spans[i - 1];
+    const right = spans[i];
+    if (!left || !right || left[1] > right[0] || left[0] >= right[0]) continue;
+    const pause = right[0] - left[1] >= PHRASE_PAUSE_SEC || hasPause(wave, right[0] + WHISPER_LEAD_SEC);
+    if (fits && (!pause || phrase > 4)) continue;
+    breaks[i] = phrase + (pause ? 0 : 12);
+  }
   const cost = new Array<number>(words.length + 1).fill(Infinity);
   const next: number[] = [];
   cost[words.length] = 0;
   for (let i = words.length - DICTATION_MIN_PART_WORDS; i >= 0; i--) {
     const limit = Math.min(i + DICTATION_MAX_WORDS, words.length);
     for (let j = i + DICTATION_MIN_PART_WORDS; j <= limit; j++) {
-      const pause = j === words.length ? 0 : breakCost(words[j - 1], words[j]);
-      const candidate = (j - i - TARGET_WORDS) ** 2 + pause + cost[j];
+      if (i === 0 && j === words.length) continue;
+      if (!Number.isFinite(breaks[j] + cost[j])) continue;
+      const length = duration(i, j) ?? ((j - i) / WORDS_PER_MINUTE) * 60;
+      const candidate = durationCost(length) + breaks[j] + cost[j];
       if (candidate < cost[i]) {
         cost[i] = candidate;
         next[i] = j;
       }
     }
   }
+  if (!Number.isFinite(cost[0])) return [sentence];
   const parts: string[] = [];
   for (let i = 0; i < words.length; i = next[i]) parts.push(words.slice(i, next[i]).join(" "));
   return parts;
 }
 
-/** Attach short replies to a neighbour only if the combined piece still fits. */
-export function splitForDictation(text: string): string[] {
-  const pieces = splitSentences(text).flatMap(cutLong);
-  const joined: string[] = [];
-  let carry = "";
-  for (const piece of pieces) {
-    if (carry && wordCount([carry, piece]) > DICTATION_MAX_WORDS) {
-      joined.push(carry);
-      carry = "";
-    }
-    const withCarry = carry ? `${carry} ${piece}` : piece;
-    if (wordsOf(withCarry).length < DICTATION_MIN_WORDS) {
-      carry = withCarry;
-      continue;
-    }
-    joined.push(withCarry);
-    carry = "";
-  }
-  if (carry) {
-    if (joined.length > 0 && wordCount([joined[joined.length - 1], carry]) <= DICTATION_MAX_WORDS) joined[joined.length - 1] += ` ${carry}`;
-    else joined.push(carry);
-  }
-  return joined;
+/** Keep sentence boundaries, including brief replies. */
+export function splitForDictation(text: string, spans?: readonly Span[], wave: Wave | null = null): string[] {
+  let offset = 0;
+  return splitSentences(text).flatMap((sentence) => {
+    const from = offset;
+    offset += wordsOf(sentence).length;
+    return cutLong(sentence, spans?.slice(from, offset), wave);
+  });
 }
-
-type Wave = { peaks: Uint8Array; pointsPerSec: number };
-type Span = [number, number] | null;
-const CUT_SEARCH_SEC = 0.18;
-const MIN_CLIP_SEC = 0.12;
-const QUIET_RATIO = 0.2;
-const MAX_EXERCISE_WORDS = 18;
-const MAX_EXERCISE_SEC = 8;
-const SHORT_EXERCISE_WORDS = 6;
-const PHRASE_PAUSE_SEC = 0.35;
 
 /** A speaker change or a clear breath is stronger evidence than the text length. */
 function joinsSpeech(text: string, next: string, speaker: string | null, duration: number, gap: number | null) {
   const count = wordsOf(text).length;
   const following = wordsOf(next).length;
-  if (duration > MAX_EXERCISE_SEC || count + following > MAX_EXERCISE_WORDS ||
+  if (duration > MAX_EXERCISE_SEC || count + following > DICTATION_MAX_WORDS ||
       (gap !== null && gap >= PHRASE_PAUSE_SEC)) return false;
   const finished = SENTENCE_END.test(text.trimEnd());
-  if (!speaker && finished && !(gap !== null && gap < MIN_CLIP_SEC && /^(?:and|but|because|which|so)\b/i.test(next))) return false;
-  if (finished && /[?!]["”')]?$/.test(text.trimEnd())) return false;
-  return !finished || Math.min(count, following) < SHORT_EXERCISE_WORDS;
+  if (!finished) return true;
+  return Boolean(speaker && count === 1 && /^(?:well|oh|hello|hi|um|uh)\.$/i.test(text.trim()));
 }
 
 /** Keep source positions for progress and scoring; never rewrite the saved transcript. */
@@ -341,7 +360,28 @@ function speechCut(left: Span, right: Span, wave: Wave | null) {
   return quietCut(wave, target, low, high);
 }
 
-/** Adjacent exercises share one cut. Preserve explicit gaps and hand-adjusted timestamps. */
+/** Leave a little room for consonants on both sides of a measured pause. */
+function speechBoundary(left: Span, right: Span, wave: Wave | null) {
+  const cut = speechCut(left, right, wave);
+  if (cut === null || !left || !right) return null;
+  if (right[0] - left[1] < PHRASE_PAUSE_SEC) return { end: cut, start: cut };
+  const end = left[1] + WHISPER_LEAD_SEC + SPEECH_PADDING_SEC;
+  const start = right[0] + WHISPER_LEAD_SEC - SPEECH_PADDING_SEC;
+  // A timing gap alone isn't enough to skip audible speech in the waveform.
+  if (wave) {
+    const { peaks, pointsPerSec: rate } = wave;
+    const from = Math.floor(end * rate);
+    const to = Math.ceil(start * rate);
+    const margin = Math.ceil(PHRASE_PAUSE_SEC * rate);
+    const loudest = Math.max(...peaks.subarray(Math.max(0, from - margin), from), ...peaks.subarray(to, to + margin));
+    if (to > peaks.length || peaks.subarray(from, to).some((peak) => peak > loudest * QUIET_RATIO)) {
+      return { end: cut, start: cut };
+    }
+  }
+  return { end: roundSec(end), start: roundSec(start) };
+}
+
+/** Preserve explicit gaps and hand-adjusted timestamps. */
 export function dictationLines(lines: TranscriptLine[], times: WordTimes | null, wave: Wave | null) {
   if (!times || times.lines.length !== lines.length) return lines;
   const result = lines.map((line) => ({ ...line }));
@@ -353,9 +393,10 @@ export function dictationLines(lines: TranscriptLine[], times: WordTimes | null,
     if (prev.startSec === null || next.endSec === null || next.startSec === null ||
         prev.endSec !== next.startSec || right[0]?.[0] !== next.startSec ||
         left.length !== wordsOf(prev.text).length || right.length !== wordsOf(next.text).length) continue;
-    const cut = speechCut(left[left.length - 1], right[0], wave);
-    if (cut === null || cut <= prev.startSec + MIN_CLIP_SEC || cut >= next.endSec - MIN_CLIP_SEC) continue;
-    prev.endSec = next.startSec = cut;
+    const boundary = speechBoundary(left.at(-1) ?? null, right[0], wave);
+    if (!boundary || boundary.end <= prev.startSec + MIN_CLIP_SEC || boundary.start >= next.endSec - MIN_CLIP_SEC) continue;
+    prev.endSec = boundary.end;
+    next.startSec = boundary.start;
   }
   return result;
 }
@@ -363,27 +404,19 @@ export function dictationLines(lines: TranscriptLine[], times: WordTimes | null,
 /** Keep the whole line if a proposed split lacks reliable word boundaries. */
 export function timedDictationParts(line: TranscriptLine, spans: Span[] | undefined, wave: Wave | null): TranscriptLine[] {
   if (!spans || line.startSec === null || line.endSec === null || spans.length !== wordsOf(line.text).length) return [line];
-  const parts = splitForDictation(line.text);
+  const parts = splitForDictation(line.text, spans, wave);
   if (parts.length < 2) return [line];
   const result: TranscriptLine[] = [];
   let startSec = line.startSec;
   let offset = 0;
   for (const text of parts) {
-    const left = spans[offset - 1];
-    const right = spans[offset];
     offset += wordsOf(text).length;
-    const endSec = offset === spans.length ? line.endSec : speechCut(spans[offset - 1], spans[offset], wave);
-    if (endSec === null || endSec <= startSec + MIN_CLIP_SEC || endSec > line.endSec) return [line];
-    const prev = result.at(-1);
-    if (prev && prev.startSec !== null && left && right &&
-        joinsSpeech(prev.text, text, line.speaker, endSec - prev.startSec, right[0] - left[1]) &&
-        !hasPause(wave, startSec)) {
-      prev.text += ` ${text}`;
-      prev.endSec = endSec;
-    } else {
-      result.push({ ...line, text, startSec, endSec });
-    }
-    startSec = endSec;
+    const boundary = offset === spans.length
+      ? { end: line.endSec, start: line.endSec }
+      : speechBoundary(spans[offset - 1], spans[offset], wave);
+    if (!boundary || boundary.end <= startSec + MIN_CLIP_SEC || boundary.start > line.endSec) return [line];
+    result.push({ ...line, text, startSec, endSec: boundary.end });
+    startSec = boundary.start;
   }
   return result;
 }
@@ -439,7 +472,8 @@ export function wordsToTranscript(words: readonly HeardWord[]): { lines: Transcr
 
   const lines = blocks.flatMap((block) => {
     let next = 0;
-    return splitForDictation(block.map((w) => w.text).join(" ")).map((text) => {
+    const spans: Span[] = block.map((word) => [word.startSec, word.endSec]);
+    return splitForDictation(block.map((w) => w.text).join(" "), spans).map((text) => {
       const first = block[Math.min(next, block.length - 1)];
       next += wordsOf(text).length;
       return { speaker: null, text, startSec: roundSec(Math.max(0, first.startSec - WHISPER_LEAD_SEC)), endSec: null };

@@ -292,7 +292,7 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
   - Kiểm tra đúng hết thì báo "Chính xác!" và tự sang đoạn/câu sau (tắt được); có thể bấm nút chuyển tiếp để bỏ qua.
 - [x] **Tách câu vừa để nghe chép** (`splitForDictation` trong `frontend/lib/transcript.ts`), áp dụng khi nhập PDF, dán chữ, `.txt` (`.srt`/`.vtt` giữ nguyên dòng):
   - Mỗi câu một dòng, kể cả trong cùng một lượt nói (tên người nói giữ ở mọi mảnh, trang nghe chỉ hiện tên ở dòng đầu mỗi lượt).
-  - Câu dài hơn 12 từ chia thành các cụm 4–12 từ, mục tiêu khoảng 8 từ. Ưu tiên dấu câu và đầu mệnh đề, hạn chế ngắt sau mạo từ, giới từ, trợ động từ. Câu dưới 3 từ chỉ ghép với câu bên cạnh nếu tổng không quá 12 từ.
+  - Giữ câu trọn nghĩa, kể cả câu trả lời chỉ 2 từ. Khi có mốc từ, câu đến 20 từ và 7 giây thường được giữ nguyên; nếu quá 5 giây và có khoảng nghỉ ở ranh giới mệnh đề thì cân nhắc tách. Với câu cần chia, nhắm khoảng 4 giây/đoạn, ưu tiên dấu câu, khoảng lặng và đầu mệnh đề. Khi chưa có mốc, chỉ chia nhỏ câu trên 20 từ, nhắm khoảng 10 từ/đoạn.
   - Trong Nghe chép, câu đã lưu có mốc từng từ phù hợp tự chia thành các đoạn liên tiếp (vd. "Câu 1/24 · đoạn 1/2"). Mỗi đoạn nghe và kiểm tra riêng; điểm tính theo tổng số từ tự gõ đúng trên cả câu gốc. Thiếu mốc phù hợp thì nghe nguyên câu.
   - Lời thoại đã lưu: nút **"Tách câu"** ở trang lời thoại tách mọi dòng dài; mảnh đầu giữ mốc bắt đầu, các mảnh sau cần khớp thời gian lại.
 - [x] **Nhập PDF ngay ở trang lời thoại của từng bài** (nút "Nhập từ PDF", không cần bài nằm trong thư mục): PDF có nhiều tiêu đề `CD1 Track N` thì chọn đoạn (đoạn trùng "Nhãn trong sách" được chọn sẵn, phần trước tiêu đề đầu tiên bị bỏ); ô nhãn trống thì điền nhãn của đoạn.
@@ -356,8 +356,8 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
-- **Ghép câu khi Nghe chép**: nghe liền các mảnh đang nói dở hoặc câu ngắn (dưới 6 từ) của cùng người nói, tối đa 18 từ và 8 giây cho mỗi nhóm ghép. Giữ riêng khi đổi người, sau câu hỏi/cảm thán, khi có khoảng nghỉ từ 0,35 giây hoặc mốc cách nhau. Nếu thiếu nhãn người nói, chỉ ghép khi câu còn dang dở hoặc có từ nối ngay sau dấu chấm với khoảng nghỉ rất ngắn. Hiện phạm vi câu gốc, ví dụ “Câu 1–2/61”; điểm và luyện lại vẫn theo từng câu.
-- **Điểm ngắt Nghe chép**: giữa hai câu liền nhau có mốc tự động hoặc hai đoạn trong câu, dùng thời gian kết thúc từ trước và bắt đầu từ sau, bù 0,2 giây tô sáng sớm và ưu tiên khoảng lặng gần đó nếu dạng sóng đã tải khi mở tab. Giữ mốc đã chỉnh khác mốc tự động, khoảng nghỉ đặt riêng và lời thoại đã lưu. Thiếu mốc từ ở chỗ cần tách trong câu thì nghe cả câu.
+- **Ghép câu khi Nghe chép**: ghép các mảnh đang nói dở hoặc một số lời dẫn một từ của cùng người nói, tối đa 20 từ và 7 giây cho mỗi nhóm ghép. Giữ riêng khi đổi người, có khoảng nghỉ từ 0,35 giây hoặc mốc cách nhau. Nếu thiếu nhãn người nói, chỉ ghép khi câu còn dang dở. Hiện phạm vi câu gốc, ví dụ “Câu 1–2/61”; điểm và luyện lại vẫn theo từng câu.
+- **Điểm ngắt Nghe chép**: dùng thời gian kết thúc từ trước và bắt đầu từ sau, bù 0,2 giây tô sáng sớm. Khi khoảng nghỉ từ 0,35 giây, chừa 0,12 giây mỗi bên và bỏ qua phần lặng giữa hai đoạn. Nếu dạng sóng có sẵn cho thấy phần giữa vẫn có tiếng thì dùng chung một điểm ngắt. Giữ nguyên mốc chỉnh tay khác mốc tự động, khoảng nghỉ đặt riêng và lời thoại đã lưu. Thiếu mốc từ đáng tin cậy để tách thì nghe cả câu.
 - **Nghe chép**: tên người được gợi ý dựa vào nhãn người nói, cách chào/giới thiệu và một số tên phổ biến. Tự gõ tên vẫn được điểm; bấm điền tính là dùng gợi ý.
 - **Tra từ và dịch câu**: ưu tiên Vilao GPT-5.6 Luna, dùng Gemini khi cần. Mỗi yêu cầu chưa có trong bộ nhớ đệm thử từng nhà cung cấp đã cấu hình tối đa một lần, theo thứ tự này.
 - **Thông báo kết nối**: chỉ hiện khi kiểm tra kết nối ban đầu. Dịch câu, tra từ và chạy Whisper chậm không làm hiện lại thông báo.
@@ -421,3 +421,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-30: Thêm gợi ý tên người và thao tác bấm để sửa, điền hoặc xóa từng từ trong ô Nghe chép.
 - 2026-12-30: Tách mốc phát Nghe chép khỏi mốc tô sáng từ, dùng chung điểm ngắt cho hai đoạn liền nhau để giảm lẫn âm cuối câu trước vào đầu câu sau.
 - 2026-12-30: Ghép các đoạn nói liền mạch trong Nghe chép, tìm cả khoảng lặng ngắn khi nói nhanh và giữ điểm theo từng câu gốc. Không cần chép lời lại.
+- 2026-12-30: Điều chỉnh cách chia đoạn theo các bài mẫu DailyDictation: giữ câu trọn nghĩa, cân nhắc thời lượng nói, dấu câu, khoảng nghỉ khi chia lời Whisper mới và khi luyện bài đã lưu. Không thay đổi dữ liệu gốc.
