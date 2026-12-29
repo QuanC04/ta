@@ -9,6 +9,8 @@ import { type PlaybackSnapshot, usePlaybackSave } from "@/hooks/usePlaybackSave"
 import { usePlayerFlash } from "@/hooks/usePlayerFlash";
 import type { TranscriptState } from "@/hooks/useListenData";
 import { useWaveform } from "@/hooks/useWaveform";
+import { useDictationBuffer, useTrackAudio } from "@/hooks/useTrackAudio";
+import type { Track } from "@/lib/api";
 import { useWordTimes } from "@/hooks/useWordTimes";
 import { formatPreciseTime, formatRate } from "@/lib/format";
 import {
@@ -44,9 +46,7 @@ const TRANSCRIPT_HIDDEN_KEY = "ta.transcriptHidden";
 interface AudioPlayerProps {
   transcript: TranscriptState;
   onEditTranscript: (snapshot: PlaybackSnapshot) => void;
-  trackId: number;
-  trackTitle: string;
-  src: string;
+  track: Track;
   initialPosition?: number;
   initialRate?: number;
   /** Play from initialPosition as soon as the audio loads. */
@@ -66,9 +66,7 @@ interface AudioPlayerProps {
 export function AudioPlayer({
   transcript,
   onEditTranscript,
-  trackId,
-  trackTitle,
-  src,
+  track,
   initialPosition,
   initialRate,
   autoPlay,
@@ -76,16 +74,20 @@ export function AudioPlayer({
   onDuration,
   onSave,
 }: AudioPlayerProps) {
+  const { id: trackId, title: trackTitle, sizeBytes } = track;
+  const source = useTrackAudio(track);
   const { audioRef, state, actions } = useAudioPlayer({ initialPosition, initialRate, autoPlay, onDuration });
   const { playing, currentTime, duration, rate, volume, muted, loop, error } = state;
   const marks = useBookmarks(trackId);
-  const waveform = useWaveform(trackId);
+  const waveform = useWaveform(trackId, sizeBytes, source);
   const [zoom, setZoom] = useState<WaveformZoom>(DEFAULT_WAVEFORM_ZOOM);
   const [focusBookmarkId, setFocusBookmarkId] = useState<number | null>(null);
   const { flash, show } = usePlayerFlash();
   const [showHelp, setShowHelp] = useState(false);
   const bookmarkTimes = marks.bookmarks.map((b) => b.timeSec);
   const [mode, setMode] = useState<TranscriptMode>("read");
+  const canPractise = transcript.status === "ready" && transcript.transcript.lines.some(line => line.startSec !== null);
+  const buffer = useDictationBuffer(mode === "dictation" && canPractise, source, duration, sizeBytes);
   const [hideTranscript, setHideTranscript] = useState(() => {
     try {
       return window.localStorage.getItem(TRANSCRIPT_HIDDEN_KEY) === "true";
@@ -111,7 +113,7 @@ export function AudioPlayer({
   const [autoPause, setAutoPause] = useState(false);
   const [wordDraft, setWordDraft] = useState<WordDraft | null>(null);
   useListeningTimer(trackId, playing);
-  usePlaybackSave(audioRef, playing, rate, onSave);
+  usePlaybackSave(audioRef, actions.position, playing, rate, onSave);
 
   // Auto-pause: plan a stop at the end of the line being played. (setPauseAt is stable;
   // the actions object is not, so it must not be a dependency.)
@@ -155,7 +157,7 @@ export function AudioPlayer({
     const lineEl = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest<HTMLElement>("[data-line]");
     const index = lineEl ? Number(lineEl.dataset.line) : currentLine;
     const line = lines[index];
-    const t = audioRef.current?.currentTime ?? 0;
+    const t = actions.position();
     const timed = line?.startSec != null && line.endSec != null;
     return {
       id: Date.now(),
@@ -167,12 +169,12 @@ export function AudioPlayer({
   };
 
   const openWordForm = () => {
-    audioRef.current?.pause(); // typing the meaning needs quiet
+    actions.pause(); // typing the meaning needs quiet
     setWordDraft(captureDraft());
   };
 
   const addBookmark = async () => {
-    const t = audioRef.current?.currentTime ?? 0;
+    const t = actions.position();
     const created = await marks.add(t);
     if (created) {
       setFocusBookmarkId(created.id);
@@ -181,7 +183,7 @@ export function AudioPlayer({
   };
 
   const jumpBookmark = (direction: -1 | 1) => {
-    const t = audioRef.current?.currentTime ?? 0;
+    const t = actions.position();
     // Going back skips a bookmark we are just past, so repeated presses keep moving.
     const target =
       direction < 0
@@ -194,7 +196,7 @@ export function AudioPlayer({
 
   // --- Keyboard --------------------------------------------------------------
   const back = (sec: number) => {
-    if (sec === CTRL_REWIND_SEC && audioRef.current?.paused && actions.replayDictation()) {
+    if (sec === CTRL_REWIND_SEC && !playing && actions.replayDictation()) {
       show("↺ Nghe lại");
       return;
     }
@@ -312,7 +314,7 @@ export function AudioPlayer({
     // Phone: player, transcript, then the tools. Wide screen: the transcript in a column of its
     // own beside them, staying on screen while the tools scroll by.
     <div className={`grid grid-cols-1 gap-5 lg:gap-6 ${collapsed ? "mx-auto w-full max-w-3xl" : "lg:grid-cols-2 lg:grid-rows-[auto_1fr]"}`}>
-      <audio ref={audioRef} src={src} preload="auto" />
+      <audio ref={audioRef} src={source?.url} preload="metadata" />
 
       <Card as="article" padding="lg" className="flex flex-col gap-5 lg:col-start-1">
         {header}
@@ -349,13 +351,17 @@ export function AudioPlayer({
 
       <TranscriptPanel
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={(next) => {
+          if (next === "dictation" && mode !== next) actions.pause();
+          setMode(next);
+        }}
+        buffer={canPractise ? buffer : null}
+        source={source}
         collapsed={collapsed}
         onToggleTranscript={toggleTranscript}
         onEditTranscript={() => {
-          const audio = audioRef.current;
-          audio?.pause();
-          onEditTranscript({ positionSec: audio?.currentTime ?? currentTime, playbackRate: rate });
+          actions.pause();
+          onEditTranscript({ positionSec: actions.position(), playbackRate: rate });
         }}
         className={collapsed ? "" : "lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-2rem)] lg:self-start"}
         trackId={trackId}

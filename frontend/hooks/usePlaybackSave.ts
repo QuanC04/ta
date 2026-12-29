@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 export interface PlaybackSnapshot {
   positionSec: number;
@@ -17,6 +17,7 @@ const SAVE_EVERY_MS = 5000;
  */
 export function usePlaybackSave(
   audioRef: RefObject<HTMLAudioElement | null>,
+  position: () => number,
   playing: boolean,
   rate: number,
   onSave: ((snapshot: PlaybackSnapshot, keepalive: boolean) => void) | undefined,
@@ -31,7 +32,7 @@ export function usePlaybackSave(
     (keepalive = false) => {
       const audio = audioRef.current;
       if (!audio || !onSaveRef.current || !Number.isFinite(audio.duration)) return;
-      const snapshot = { positionSec: audio.currentTime, playbackRate: audio.playbackRate };
+      const snapshot = { positionSec: position(), playbackRate: audio.playbackRate };
       const prev = lastSaved.current;
       if (prev && Math.abs(prev.positionSec - snapshot.positionSec) < 0.5 && prev.playbackRate === snapshot.playbackRate) {
         return;
@@ -39,7 +40,7 @@ export function usePlaybackSave(
       lastSaved.current = snapshot;
       onSaveRef.current(snapshot, keepalive);
     },
-    [audioRef],
+    [audioRef, position],
   );
 
   useEffect(() => {
@@ -55,7 +56,8 @@ export function usePlaybackSave(
     save();
   }, [rate, save]);
 
-  useEffect(() => {
+  // Save before React detaches the full player and releases any in-memory clip.
+  useLayoutEffect(() => {
     const onHide = () => save(true);
     const onVisibility = () => document.visibilityState === "hidden" && save(true);
     window.addEventListener("pagehide", onHide);

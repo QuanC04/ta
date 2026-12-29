@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RATE_MAX, RATE_MIN } from "@/lib/shortcuts";
+import { dictationClip } from "@/lib/dictation-audio";
 
 export interface LoopState {
   a: number | null;
@@ -24,6 +25,7 @@ export interface AudioPlayerOptions {
 export interface DictationRange {
   start: number;
   end: number;
+  buffer: AudioBuffer | null;
   onManualPlayback: () => void;
 }
 
@@ -57,7 +59,29 @@ export function useAudioPlayer({
   const pauseAtRef = useRef<number | null>(null);
   // Unlike a one-shot clip, the selected exercise survives a pause, rewind or replay.
   const dictationRef = useRef<DictationRange | null>(null);
+  const clipRef = useRef<{ audio: HTMLAudioElement; start: number; end: number; url: string } | null>(null);
   const initial = useRef({ position: initialPosition, rate: roundRate(initialRate), autoPlay, onDuration });
+
+  const activeAudio = useCallback(() => clipRef.current?.audio ?? audioRef.current, []);
+  const position = useCallback(() => {
+    const clip = clipRef.current;
+    if (!clip) return audioRef.current?.currentTime ?? 0;
+    return clip.audio.ended ? clip.end : Math.min(clip.end, clip.start + clip.audio.currentTime);
+  }, []);
+  const pause = useCallback(() => activeAudio()?.pause(), [activeAudio]);
+
+  const releaseClip = useCallback(() => {
+    const clip = clipRef.current;
+    if (!clip) return;
+    clipRef.current = null;
+    const { audio, url } = clip;
+    audio.onplay = audio.onpause = audio.onended = audio.onerror = audio.ontimeupdate = null;
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    URL.revokeObjectURL(url);
+    setPlaying(false);
+  }, []);
 
   useEffect(() => {
     loopRef.current = loop;
@@ -70,7 +94,7 @@ export function useAudioPlayer({
    */
   const checkStops = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio || audio.paused) return;
+    if (!audio || audio.paused || clipRef.current) return;
     const { a, b, enabled, repeat, played } = loopRef.current;
     const exercise = dictationRef.current;
     if (!exercise && enabled && a !== null && b !== null && audio.currentTime >= b) {
@@ -104,22 +128,36 @@ export function useAudioPlayer({
       if (applied) return;
       applied = true;
       const start = dictationRef.current?.start ?? initial.current.position;
-      if (start > 0 && start < d - 1) audio.currentTime = start;
+      if (!clipRef.current && start > 0 && start < d - 1) audio.currentTime = start;
       audio.playbackRate = initial.current.rate;
       audio.preservesPitch = true; // slower speech, same voice
-      setCurrentTime(audio.currentTime);
+      setCurrentTime(position());
       initial.current.onDuration?.(d);
       // Refused without a recent click (a link opened in a new tab): it then waits for Play.
-      if (initial.current.autoPlay) audio.play().catch(() => {});
+      if (initial.current.autoPlay && !dictationRef.current) audio.play().catch(() => {});
     };
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const onPlay = () => {
+      if (clipRef.current) audio.pause();
+      else {
+        setError(null);
+        setPlaying(true);
+      }
+    };
+    const onPause = () => { if (!clipRef.current) setPlaying(false); };
     const onTime = () => {
+      if (clipRef.current) return;
       checkStops();
       setCurrentTime(audio.currentTime);
     };
-    const onRate = () => setRateState(roundRate(audio.playbackRate));
+    const onRate = () => {
+      if (clipRef.current) clipRef.current.audio.playbackRate = audio.playbackRate;
+      setRateState(roundRate(audio.playbackRate));
+    };
     const onVolume = () => {
+      if (clipRef.current) {
+        clipRef.current.audio.volume = audio.volume;
+        clipRef.current.audio.muted = audio.muted;
+      }
       setVolumeState(audio.volume);
       setMuted(audio.muted);
     };
@@ -148,7 +186,7 @@ export function useAudioPlayer({
       audio.removeEventListener("volumechange", onVolume);
       audio.removeEventListener("error", onError);
     };
-  }, [checkStops]);
+  }, [checkStops, position]);
 
   // While playing, check every frame: smooth time display and an A-B jump that lands on time
   // (timeupdate alone fires only ~4 times a second).
@@ -156,26 +194,33 @@ export function useAudioPlayer({
     if (!playing) return;
     let frame = 0;
     const tick = () => {
-      const audio = audioRef.current;
-      if (audio) {
-        checkStops();
-        setCurrentTime((t) => (Math.abs(t - audio.currentTime) > 0.03 ? audio.currentTime : t));
-      }
+      checkStops();
+      const now = position();
+      setCurrentTime((t) => (Math.abs(t - now) > 0.03 ? now : t));
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, checkStops]);
+  }, [playing, checkStops, position]);
 
   const play = useCallback(() => {
-    audioRef.current?.play().catch((e: unknown) => {
+    const audio = activeAudio();
+    audio?.play().catch((e: unknown) => {
+      if (audio !== activeAudio()) return;
       // Switching exercises or pausing during a pending play() cancels it normally.
       if (e instanceof DOMException && e.name === "AbortError") return;
       setError("Trình duyệt chặn phát âm thanh, hãy bấm nút Phát.");
     });
-  }, []);
+  }, [activeAudio]);
 
   const seekAudio = useCallback((time: number) => {
+    const clip = clipRef.current;
+    if (clip) {
+      const next = clamp(time, clip.start, clip.end);
+      clip.audio.currentTime = next - clip.start;
+      setCurrentTime(next);
+      return;
+    }
     const audio = audioRef.current;
     if (!audio) return;
     const max = Number.isFinite(audio.duration) ? audio.duration : time;
@@ -183,46 +228,90 @@ export function useAudioPlayer({
     setCurrentTime(audio.currentTime);
   }, []);
 
+  const prepareClip = useCallback((exercise: DictationRange) => {
+    const full = audioRef.current;
+    const { buffer, start, end } = exercise;
+    if (!buffer || !full || clipRef.current) return;
+    try {
+      const audio = new Audio();
+      const url = URL.createObjectURL(dictationClip(buffer, start, end));
+      full.pause();
+      clipRef.current = { audio, start, end, url };
+      audio.defaultPlaybackRate = audio.playbackRate = full.playbackRate;
+      audio.preservesPitch = true;
+      audio.volume = full.volume;
+      audio.muted = full.muted;
+      audio.onplay = () => {
+        setError(null);
+        setPlaying(true);
+      };
+      audio.onpause = audio.onended = () => {
+        setPlaying(false);
+        setCurrentTime(position());
+      };
+      audio.ontimeupdate = () => setCurrentTime(position());
+      audio.onerror = () => {
+        if (clipRef.current?.audio !== audio) return;
+        releaseClip();
+        seekAudio(start);
+        play();
+      };
+      audio.src = url;
+    } catch {
+      releaseClip(); // Unsupported blob playback: continue on the original MP3.
+    }
+  }, [play, position, releaseClip, seekAudio]);
+
   const seekTo = useCallback((time: number) => {
     const exercise = dictationRef.current;
     if (exercise) {
       exercise.onManualPlayback();
+      if (pauseAtRef.current !== null) audioRef.current?.pause();
       pauseAtRef.current = null;
+      prepareClip(exercise);
       time = clamp(time, exercise.start, exercise.end);
-      if (time === exercise.end) audioRef.current?.pause();
+      if (time === exercise.end) pause();
     }
     seekAudio(time);
-  }, [seekAudio]);
+  }, [pause, prepareClip, seekAudio]);
 
   const togglePlay = useCallback(() => {
-    const audio = audioRef.current;
+    const audio = activeAudio();
     if (!audio) return;
     const exercise = dictationRef.current;
     exercise?.onManualPlayback();
     if (!audio.paused) return audio.pause();
     if (exercise && pauseAtRef.current === null &&
-        (audio.ended || audio.currentTime < exercise.start || audio.currentTime >= exercise.end)) {
+        (audio.ended || position() < exercise.start || position() >= exercise.end)) {
+      prepareClip(exercise);
       seekAudio(exercise.start);
     }
     play();
-  }, [play, seekAudio]);
+  }, [activeAudio, play, position, prepareClip, seekAudio]);
 
   const selectDictation = useCallback((exercise: DictationRange | null) => {
     const audio = audioRef.current;
     dictationRef.current = exercise;
     pauseAtRef.current = null;
     if (exercise) {
+      prepareClip(exercise);
       seekAudio(exercise.start);
       play();
     } else {
       audio?.pause();
     }
     return () => {
+      const last = clipRef.current ? position() : null;
+      releaseClip();
       dictationRef.current = null;
       pauseAtRef.current = null;
       audio?.pause();
+      // Switching clips must not trigger MP3 range requests on the idle full player.
+      if (last !== null) queueMicrotask(() => {
+        if (audioRef.current && !dictationRef.current) seekAudio(last);
+      });
     };
-  }, [play, seekAudio]);
+  }, [play, position, prepareClip, releaseClip, seekAudio]);
 
   const replayDictation = useCallback(() => {
     const exercise = dictationRef.current;
@@ -234,10 +323,9 @@ export function useAudioPlayer({
 
   const seekBy = useCallback(
     (delta: number) => {
-      const audio = audioRef.current;
-      if (audio) seekTo(audio.currentTime + delta);
+      seekTo(position() + delta);
     },
-    [seekTo],
+    [position, seekTo],
   );
 
   const seekToFraction = useCallback(
@@ -271,21 +359,21 @@ export function useAudioPlayer({
   }, []);
 
   const markA = useCallback(() => {
-    const t = audioRef.current?.currentTime ?? 0;
+    const t = position();
     setLoop((l) => {
       const b = l.b !== null && l.b > t + 0.1 ? l.b : null;
       return { ...l, a: t, b, enabled: b !== null, played: 1 };
     });
-  }, []);
+  }, [position]);
 
   const markB = useCallback(() => {
-    const t = audioRef.current?.currentTime ?? 0;
+    const t = position();
     setLoop((l) => {
       const a = l.a ?? 0;
       if (t <= a + 0.1) return l; // B must come after A
       return { ...l, a, b: t, enabled: true, played: 1 };
     });
-  }, []);
+  }, [position]);
 
   const toggleLoop = useCallback(() => {
     setLoop((l) => (l.a !== null && l.b !== null ? { ...l, enabled: !l.enabled, played: 1 } : l));
@@ -301,11 +389,12 @@ export function useAudioPlayer({
   /** Play from `start` and pause at `end`: one transcript line. */
   const playRange = useCallback(
     (start: number, end: number) => {
+      releaseClip();
       seekAudio(start);
       pauseAtRef.current = end;
       play();
     },
-    [play, seekAudio],
+    [play, releaseClip, seekAudio],
   );
 
   const setRepeat = useCallback((repeat: number) => setLoop((l) => ({ ...l, repeat, played: 1 })), []);
@@ -314,6 +403,8 @@ export function useAudioPlayer({
     audioRef,
     state: { playing, currentTime, duration, rate, volume, muted, loop, error },
     actions: {
+      position,
+      pause,
       togglePlay,
       seekTo,
       seekBy,

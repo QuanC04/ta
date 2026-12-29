@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useToast } from "@/hooks/useToast";
 import { useTranscriptSearch } from "@/hooks/useTranscriptSearch";
+import { removeSavedAudio } from "@/lib/track-audio";
 import {
   ApiError,
   createFolder,
@@ -201,7 +202,10 @@ export function TrackLibrary() {
                 }
                 onDelete={async (track) => {
                   if (!window.confirm(`Xóa bài "${track.title}"? File MP3, bookmark và ghi chú của bài cũng bị xóa.`)) return;
-                  await act(() => deleteTrack(track.id), `Đã xóa bài "${track.title}"`, "Xóa thất bại.");
+                  await act(async () => {
+                    await deleteTrack(track.id);
+                    await removeSavedAudio(track).catch(() => {});
+                  }, `Đã xóa bài "${track.title}"`, "Xóa thất bại.");
                 }}
               />
             ))}

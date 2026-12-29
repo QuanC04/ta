@@ -9,12 +9,14 @@ import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { transcriptHref } from "@/lib/search";
 import { lineAt } from "@/lib/transcript";
+import type { TrackAudio } from "@/lib/track-audio";
 import { lineWordStarts } from "@/lib/word-times";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { linkClass } from "../ui/link-styles";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { DictationPanel } from "./DictationPanel";
+import { DeviceAudio } from "./dictation/DeviceAudio";
 import { LineTranslation } from "./LineTranslation";
 import { LineWords } from "./LineWords";
 import { type ShadowSegment, ShadowingPanel } from "./ShadowingPanel";
@@ -40,6 +42,8 @@ interface TranscriptPanelProps {
   /** When each word is said: the playing line then lights up word by word. */
   wordTimes: WordTimes | null | undefined;
   waveform: WaveformState;
+  buffer: AudioBuffer | null | undefined;
+  source: TrackAudio | undefined;
   currentTime: number;
   autoPause: boolean;
   onToggleAutoPause: () => void;
@@ -163,11 +167,12 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
 
       {hasLines && mode === "dictation" && (
         <div className="min-h-0 overflow-y-auto">
-          {wordTimes === undefined ? (
+          {wordTimes === undefined || props.buffer === undefined || !props.source ? (
             <p className="text-sm text-ink-muted">Đang chuẩn bị đoạn nghe…</p>
           ) : (
             <DictationPanel
               key={trackId}
+              buffer={props.buffer}
               trackId={trackId}
               lines={lines}
               wordTimes={wordTimes}
@@ -178,6 +183,10 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
             />
           )}
         </div>
+      )}
+
+      {props.source?.canSave && (props.buffer || props.source.saved) && (
+        <DeviceAudio source={props.source} hidden={mode !== "dictation" || !hasLines} />
       )}
 
       {mode === "shadow" && (

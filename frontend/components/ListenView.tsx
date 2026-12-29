@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { useListenData } from "@/hooks/useListenData";
 import type { PlaybackSnapshot } from "@/hooks/usePlaybackSave";
-import { audioSrc, saveProgress } from "@/lib/api";
+import { saveProgress } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { transcriptHref } from "@/lib/search";
 import { AudioPlayer } from "./AudioPlayer";
@@ -99,9 +99,7 @@ export function ListenView({ id, startAt = null }: { id: string; startAt?: numbe
         key={track.id}
         transcript={playerTranscript}
         onEditTranscript={edit}
-        trackId={track.id}
-        trackTitle={track.title}
-        src={audioSrc(track)}
+        track={track}
         initialPosition={resume?.positionSec ?? startAt ?? track.positionSec}
         autoPlay={resume === null && startAt !== null}
         initialRate={resume?.playbackRate ?? track.playbackRate}

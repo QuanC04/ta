@@ -125,9 +125,20 @@ export function audioSrc(track: Pick<Track, "audioUrl">): string {
  * A URL to fetch() a track's MP3 bytes from (the waveform needs them): the signed R2 link itself,
  * since fetching through the API's redirect would reach R2 with `Origin: null`, which its CORS refuses.
  */
-export async function audioFetchUrl(trackId: number): Promise<string> {
-  const { url } = await request<{ url: string }>(`/tracks/${trackId}/audio/link`, { cache: "no-store" });
+export async function audioFetchUrl(trackId: number, signal?: AbortSignal): Promise<string> {
+  const { url } = await request<{ url: string }>(`/tracks/${trackId}/audio/link`, { cache: "no-store", signal });
   return /^https?:\/\//i.test(url) ? url : `${API_URL}${url}`;
+}
+
+export async function downloadAudio(trackId: number, maxBytes: number, signal: AbortSignal) {
+  const res = await fetch(await audioFetchUrl(trackId, signal), { signal });
+  if (!res.ok || Number(res.headers.get("Content-Length")) > maxBytes) {
+    await res.body?.cancel();
+    throw new Error("Audio download unavailable");
+  }
+  const file = await res.blob();
+  if (!file.size || file.size > maxBytes) throw new Error("Unexpected audio size");
+  return file;
 }
 
 export const listTracks = () => request<Track[]>("/tracks", { cache: "no-store" });

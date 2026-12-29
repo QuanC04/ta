@@ -286,6 +286,8 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
 - [x] Chế độ tự dừng sau mỗi câu (phím T), nghe lại câu (phím P)
 - [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl vẫn lùi 3s khi đang gõ), so sánh và chấm điểm, đánh dấu từ sai / thiếu
 - [x] Nghe chép kiểu dailydictation.com:
+  - **Phát từng đoạn độc lập**: với bài tối đa 10 phút và 20 MiB, khi mở Nghe chép, Web Audio API giải mã âm thanh ở 24 kHz và trộn về mono. Trình duyệt cắt theo mẫu âm thanh, chỉ phát WAV tạm của đoạn hiện tại bằng thẻ audio để giữ cao độ khi chỉnh tốc độ. Phát lại không cần gọi Whisper hay tải thêm file. Bài quá giới hạn, chưa rõ thời lượng, trình duyệt không hỗ trợ hoặc giải mã thất bại thì phát theo mốc trên MP3 gốc.
+  - **Giữ MP3 trên thiết bị** (tùy chọn từng bài, mặc định tắt): lưu MP3 gốc trong Cache Storage của trình duyệt nếu được hỗ trợ. Bỏ chọn để xóa bản lưu; khi xóa bài, ứng dụng cũng thử xóa bản lưu trên trình duyệt đang dùng. Chỉ bật trên thiết bị riêng vì bản lưu không mã hóa. Trình duyệt có thể thu hồi dung lượng. Lần mở sau vẫn cần kết nối để đọc bài, lời thoại và tiến độ từ máy chủ.
   - Khi gõ chưa hiện số từ hay dấu sao. **Kiểm tra / Enter** hiện kết quả dưới ô gõ, kể cả khi để trống: từ đúng màu xanh, từ sai hoặc thiếu che bằng dấu sao, chữ gõ sai hoặc thừa bị gạch. Gõ tiếp thì ẩn kết quả.
   - Kiểm tra không tính là gợi ý. **Tab** mở 1 từ tiếp theo (màu mật ong), bỏ qua tên đã hiện. **Hiện đáp án** mở cả đoạn.
   - Tự gợi ý tên người trong đoạn. Bấm từ gạch ngang để sửa hoặc xóa từ thừa, bấm dấu sao hay gợi ý để điền từ đúng. Nhấn Enter để chấm lại.
@@ -356,6 +358,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Âm thanh Nghe chép**: trình phát thường vẫn dùng MP3. Với bài đủ điều kiện, Nghe chép phát từng đoạn độc lập để tránh lẫn âm do dừng trễ. Dạng sóng và Nghe chép dùng chung lần tải toàn bộ MP3 với file tối đa 20 MiB; thẻ audio gốc có thể tải thêm dữ liệu khi đọc thời lượng hoặc phát thông thường. Bộ nhớ âm thanh mono tối đa khoảng 58 MB, chưa tính MP3, dữ liệu tạm và đoạn WAV. Đổi bài sẽ giải phóng các URL tạm và bộ đệm trong RAM. Tiến độ, bookmark và tua dùng thời gian của cả bài.
 - **Ghép câu khi Nghe chép**: ghép các mảnh đang nói dở hoặc một số lời dẫn một từ của cùng người nói, tối đa 20 từ và 7 giây cho mỗi nhóm ghép. Giữ riêng khi đổi người, có khoảng nghỉ từ 0,35 giây hoặc mốc cách nhau. Nếu thiếu nhãn người nói, chỉ ghép khi câu còn dang dở. Hiện phạm vi câu gốc, ví dụ “Câu 1–2/61”; điểm và luyện lại vẫn theo từng câu.
 - **Điểm ngắt Nghe chép**: dùng thời gian kết thúc từ trước và bắt đầu từ sau, bù 0,2 giây tô sáng sớm. Khi khoảng nghỉ từ 0,35 giây, chừa 0,12 giây mỗi bên và bỏ qua phần lặng giữa hai đoạn. Nếu dạng sóng có sẵn cho thấy phần giữa vẫn có tiếng thì dùng chung một điểm ngắt. Giữ nguyên mốc chỉnh tay khác mốc tự động, khoảng nghỉ đặt riêng và lời thoại đã lưu. Thiếu mốc từ đáng tin cậy để tách thì nghe cả câu.
 - **Nghe chép**: tên người được gợi ý dựa vào nhãn người nói, cách chào/giới thiệu và một số tên phổ biến. Tự gõ tên vẫn được điểm; bấm điền tính là dùng gợi ý.
@@ -422,3 +425,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-30: Tách mốc phát Nghe chép khỏi mốc tô sáng từ, dùng chung điểm ngắt cho hai đoạn liền nhau để giảm lẫn âm cuối câu trước vào đầu câu sau.
 - 2026-12-30: Ghép các đoạn nói liền mạch trong Nghe chép, tìm cả khoảng lặng ngắn khi nói nhanh và giữ điểm theo từng câu gốc. Không cần chép lời lại.
 - 2026-12-30: Điều chỉnh cách chia đoạn theo các bài mẫu DailyDictation: giữ câu trọn nghĩa, cân nhắc thời lượng nói, dấu câu, khoảng nghỉ khi chia lời Whisper mới và khi luyện bài đã lưu. Không thay đổi dữ liệu gốc.
+- 2026-12-30: Dùng Web Audio API chuẩn bị đoạn nghe riêng trong RAM, thêm tùy chọn giữ MP3 trên thiết bị để nghe tiếp hôm sau, tự dùng trình phát gốc cho bài dài hoặc khi không giải mã được.

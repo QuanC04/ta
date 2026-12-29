@@ -11,13 +11,10 @@ export class WaveformTooLargeError extends Error {}
  * Downloads the MP3 and computes one peak level (0-255) per 1/POINTS_PER_SEC second.
  * Runs once per track; the result is stored on the backend.
  */
-export async function computePeaks(url: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`Audio request failed (${res.status})`);
-  const length = Number(res.headers.get("Content-Length") ?? 0);
-  if (length > MAX_DECODE_BYTES) throw new WaveformTooLargeError();
-  const encoded = await res.arrayBuffer();
-  if (encoded.byteLength > MAX_DECODE_BYTES) throw new WaveformTooLargeError();
+export async function computePeaks(file: Blob, signal?: AbortSignal): Promise<Uint8Array> {
+  if (file.size > MAX_DECODE_BYTES) throw new WaveformTooLargeError();
+  const encoded = await file.arrayBuffer();
+  signal?.throwIfAborted();
 
   const context = new OfflineAudioContext(1, 1, DECODE_SAMPLE_RATE);
   const audio = await context.decodeAudioData(encoded);

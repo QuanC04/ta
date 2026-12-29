@@ -22,6 +22,7 @@ interface DictationPanelProps extends Pick<AudioPlayer["actions"], "selectDictat
   lines: TranscriptLine[];
   wordTimes: WordTimes | null;
   waveform: WaveformState;
+  buffer: AudioBuffer | null;
   startIndex: number;
 }
 
@@ -33,7 +34,7 @@ function clearTimer(timer: { current: number | null }) {
 }
 
 /** Keep the answer private until a check or an explicit hint. Only unassisted words earn credit. */
-export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex, selectDictation, replayDictation }: DictationPanelProps) {
+export function DictationPanel({ trackId, lines, wordTimes, waveform, buffer, startIndex, selectDictation, replayDictation }: DictationPanelProps) {
   const [part, setPart] = useState(0);
   // Late waveform downloads must not restart playback or move a cut during practice.
   const [wave] = useState(() => waveform.status === "ready" ? waveform : null);
@@ -107,8 +108,8 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex
   // Use the selected part, not the transcript line under the playhead at its end.
   useEffect(() => {
     box.current?.focus();
-    return selectDictation(playable ? { start, end, onManualPlayback: cancelAdvance } : null);
-  }, [index, part, start, end, playable, selectDictation, cancelAdvance]);
+    return selectDictation(playable ? { start, end, buffer, onManualPlayback: cancelAdvance } : null);
+  }, [index, part, start, end, playable, buffer, selectDictation, cancelAdvance]);
 
   // No pending move to the next line once the panel is gone.
   useEffect(() => () => clearTimer(nextTimer), []);
