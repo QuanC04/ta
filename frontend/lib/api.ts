@@ -1,7 +1,7 @@
 /** Calls to the NestJS backend. Base URL comes from NEXT_PUBLIC_API_URL (see .env.example). */
 
 import { authToken, signInNeeded } from "./auth";
-import { isSleepyBackend, retryDelay, WAKE_TIMEOUT_MS, WAKING_STATUSES, watchCall } from "./server-wake";
+import { isSleepyBackend, retryDelay, WAKE_NOTICE_AFTER_MS, WAKE_TIMEOUT_MS, WAKING_STATUSES } from "./server-wake";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
@@ -63,6 +63,8 @@ function withAuth(init?: RequestInit): RequestInit {
 }
 
 const SLEEPY_BACKEND = isSleepyBackend(API_URL);
+let wakeProbe: AbortController | null = null;
+
 /** Waits `ms`, or less when the call is cancelled meanwhile. */
 function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve) => {
@@ -78,37 +80,31 @@ function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
 
 /**
  * fetch() to the backend with the token; a 401 (outside signing in) opens the password screen.
- * Against a backend that sleeps (Render), a slow call shows "Đang đánh thức máy chủ…", and reads
- * (GET) that fail or get 502-504 are tried again for up to WAKE_TIMEOUT_MS. Writes are not: one
- * might already have happened.
+ * Retry reads on network and gateway errors while Render starts. Never retry writes.
  */
 async function send(path: string, init?: RequestInit): Promise<Response> {
   const retry = SLEEPY_BACKEND && ["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase());
   const deadline = Date.now() + WAKE_TIMEOUT_MS;
-  const done = SLEEPY_BACKEND ? watchCall() : () => {};
-  try {
-    for (let attempt = 0; ; attempt++) {
-      // A cancelled call (the page moved on) is never tried again.
-      const again = () => retry && Date.now() + retryDelay(attempt) < deadline && !init?.signal?.aborted;
-      let res: Response;
-      try {
-        res = await fetch(`${API_URL}${path}`, withAuth(init));
-      } catch {
-        if (again()) {
-          await pause(retryDelay(attempt), init?.signal);
-          continue;
-        }
-        throw new ApiError(OFFLINE_MESSAGE, 0);
-      }
-      if (WAKING_STATUSES.has(res.status) && again()) {
+  for (let attempt = 0; ; attempt++) {
+    const again = () => retry && Date.now() + retryDelay(attempt) < deadline && !init?.signal?.aborted;
+    let res: Response;
+    try {
+      res = await fetch(`${API_URL}${path}`, withAuth(init));
+    } catch {
+      if (again()) {
         await pause(retryDelay(attempt), init?.signal);
         continue;
       }
-      if (res.status === 401 && !path.startsWith("/auth/")) signInNeeded();
-      return res;
+      throw new ApiError(OFFLINE_MESSAGE, 0);
     }
-  } finally {
-    done();
+    if (WAKING_STATUSES.has(res.status) && again()) {
+      await pause(retryDelay(attempt), init?.signal);
+      continue;
+    }
+    // Even an application error (e.g. 401) proves the backend is responding.
+    if (path !== "/" && !WAKING_STATUSES.has(res.status)) wakeProbe?.abort();
+    if (res.status === 401 && !path.startsWith("/auth/")) signInNeeded();
+    return res;
   }
 }
 
@@ -656,7 +652,7 @@ export const login = (password: string) =>
 
 export const translateLine = (text: string) =>
   request<{ translation: string }>("/dictionary/translate", json("POST", { text }), {
-    503: "Máy chủ chưa cấu hình Gemini để dịch câu.",
+    503: "Máy chủ chưa cấu hình dịch câu.",
     502: "Chưa dịch được câu này. Hãy thử lại sau.",
   });
 
@@ -666,12 +662,12 @@ export interface WordInfo {
   /** IPA between slashes, always from the dictionary; "" when it has none. */
   phonetic: string;
   partOfSpeech: string;
-  /** Vietnamese; only Gemini gives one. */
+  /** Vietnamese meaning from an AI provider. */
   meaning: string;
   example: string;
   synonyms: string[];
   /** Where the meaning, example and synonyms came from. */
-  source: "gemini" | "dictionary";
+  source: "vilao" | "gemini" | "dictionary";
 }
 
 /** `context` is the sentence the word came from, to pick the meaning used there. */
@@ -682,13 +678,25 @@ export const lookupWord = (word: string, context = "", signal?: AbortSignal) =>
     { 404: "Không tìm thấy từ này trong từ điển.", 400: "Chỉ tra được từ hoặc cụm từ tiếng Anh." },
   );
 
-/** Starts a sleeping backend (Render) as soon as the app opens; GET / needs no password. */
-export async function wakeServer(): Promise<void> {
-  try {
-    await send("/", { cache: "no-store" });
-  } catch {
-    // Offline: the page's own calls say so.
-  }
+/** Only the startup health check owns the notice. Other requests may be slow by design. */
+export function wakeServer(onWaiting: (waiting: boolean) => void) {
+  if (!SLEEPY_BACKEND || !navigator.onLine) return;
+  const probe = new AbortController();
+  wakeProbe = probe;
+  const stop = () => probe.abort();
+  const notice = window.setTimeout(() => onWaiting(true), WAKE_NOTICE_AFTER_MS);
+  const deadline = window.setTimeout(stop, WAKE_TIMEOUT_MS);
+  window.addEventListener("offline", stop);
+  probe.signal.addEventListener("abort", () => {
+    window.clearTimeout(notice);
+    window.clearTimeout(deadline);
+    window.removeEventListener("offline", stop);
+    wakeProbe = null;
+    onWaiting(false);
+  }, { once: true });
+  // The page's own requests report connection errors.
+  void send("/", { cache: "no-store", signal: probe.signal }).then(stop, stop);
+  return stop;
 }
 
 // --- Search ---------------------------------------------------------------------

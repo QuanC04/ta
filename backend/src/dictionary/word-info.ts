@@ -2,7 +2,7 @@
 export interface WordSense {
   /** "noun", "phrasal verb"...; '' when unknown. */
   partOfSpeech: string;
-  /** Short Vietnamese meaning; only Gemini gives one. */
+  /** Short Vietnamese meaning from an AI provider. */
   meaning: string;
   example: string;
   /** At most `MAX_SYNONYMS`, without the word itself. */
@@ -15,7 +15,7 @@ export interface WordInfo extends WordSense {
   /** IPA between slashes, always from the dictionary; '' when it has none. */
   phonetic: string;
   /** Where the sense (not the pronunciation) came from. */
-  source: 'gemini' | 'dictionary';
+  source: 'vilao' | 'gemini' | 'dictionary';
 }
 
 export const MAX_SYNONYMS = 5;

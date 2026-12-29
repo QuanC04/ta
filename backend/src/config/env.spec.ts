@@ -3,6 +3,20 @@ import { envSchema } from './env.js';
 const base = { DATABASE_URL: 'mysql://user:pw@localhost:3306/ta' };
 const r2 = { R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'secret', R2_BUCKET: 'ta-audio' };
 
+describe('envSchema: Vilao', () => {
+  it('keeps Gemini-only installs working and defaults to the official Luna model', () => {
+    expect(envSchema.parse({ ...base, GEMINI_API_KEY: 'key' })).toMatchObject({
+      VILAO_API_KEY: '', VILAO_BASE_URL: '', VILAO_MODEL: 'vgpt/gpt-5.6-luna',
+    });
+    expect(envSchema.safeParse({ ...base, VILAO_API_KEY: 'key', VILAO_BASE_URL: 'https://example.com/v1' }).success).toBe(true);
+  });
+
+  it.each(['', 'http://example.com', 'https://example.com/v1?key=bad'])('rejects an unsafe or missing key endpoint: %s', (url) => {
+    const result = envSchema.safeParse({ ...base, VILAO_API_KEY: 'key', VILAO_BASE_URL: url });
+    expect(result.error?.issues[0].path).toEqual(['VILAO_BASE_URL']);
+  });
+});
+
 describe('envSchema: R2 settings', () => {
   it('keeps MP3s on disk when no R2 setting is filled in', () => {
     const env = envSchema.parse(base);

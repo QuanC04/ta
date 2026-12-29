@@ -33,8 +33,10 @@ export const envSchema = z.object({
     z.string().trim().min(1).default('http://localhost:3001') ||
     'https://frontend-zeta-azure-quc5tj0ep7.vercel.app/',
 
-  // Optional: with a key, word lookups ask Gemini for the part of speech, Vietnamese meaning,
-  // example and synonyms; without one they use the free dictionary only.
+  // Optional AI providers, in order of preference for lookups and translations.
+  VILAO_API_KEY: z.string().trim().default(''),
+  VILAO_BASE_URL: z.string().trim().default(''),
+  VILAO_MODEL: z.string().trim().min(1).default('vgpt/gpt-5.6-luna'),
   GEMINI_API_KEY: z.string().trim().default(''),
   GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
 
@@ -64,6 +66,16 @@ export const envSchema = z.object({
   APP_PASSWORD: z.string().default(''),
   AUTH_SECRET: z.string().trim().default(''),
 }).superRefine((env, ctx) => {
+  if (env.VILAO_API_KEY) {
+    const url = URL.parse(env.VILAO_BASE_URL);
+    if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VILAO_BASE_URL'],
+        message: 'VILAO_API_KEY needs VILAO_BASE_URL: copy the HTTPS endpoint from Vilao API Keys',
+      });
+    }
+  }
   if (env.APP_PASSWORD !== '' && env.APP_PASSWORD.length < MIN_PASSWORD_LENGTH) {
     ctx.addIssue({
       code: 'custom',

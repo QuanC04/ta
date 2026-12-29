@@ -107,7 +107,7 @@ export class FreeDictionaryClient {
     return ipa ? slashed(ipa.slice('ipa_pron:'.length).replace(/ɫ/g, 'l')) : '';
   }
 
-  /** Part of speech, an example and synonyms when Gemini is not available; null when unknown. */
+  /** Part of speech, an example and synonyms when AI is not available; null when unknown. */
   async sense(word: string): Promise<WordSense | null> {
     const [entries, spelling, similar] = await Promise.all([
       this.quiet(this.entries(word), []),
