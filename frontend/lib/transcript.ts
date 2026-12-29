@@ -246,6 +246,60 @@ type Span = [number, number] | null;
 const CUT_SEARCH_SEC = 0.18;
 const MIN_CLIP_SEC = 0.12;
 const QUIET_RATIO = 0.2;
+const MAX_EXERCISE_WORDS = 18;
+const MAX_EXERCISE_SEC = 8;
+const SHORT_EXERCISE_WORDS = 6;
+const PHRASE_PAUSE_SEC = 0.35;
+
+/** A speaker change or a clear breath is stronger evidence than the text length. */
+function joinsSpeech(text: string, next: string, speaker: string | null, duration: number, gap: number | null) {
+  const count = wordsOf(text).length;
+  const following = wordsOf(next).length;
+  if (duration > MAX_EXERCISE_SEC || count + following > MAX_EXERCISE_WORDS ||
+      (gap !== null && gap >= PHRASE_PAUSE_SEC)) return false;
+  const finished = SENTENCE_END.test(text.trimEnd());
+  if (!speaker && finished && !(gap !== null && gap < MIN_CLIP_SEC && /^(?:and|but|because|which|so)\b/i.test(next))) return false;
+  if (finished && /[?!]["”')]?$/.test(text.trimEnd())) return false;
+  return !finished || Math.min(count, following) < SHORT_EXERCISE_WORDS;
+}
+
+/** Keep source positions for progress and scoring; never rewrite the saved transcript. */
+export function dictationGroups(clips: TranscriptLine[], times: WordTimes | null, wave: Wave | null) {
+  const groups: { first: number; last: number; clip: TranscriptLine }[] = [];
+  clips.forEach((clip, i) => {
+    const group = groups.at(-1);
+    const prev = group?.clip;
+    if (prev && prev.startSec !== null && prev.endSec === clip.startSec && clip.startSec !== null &&
+        clip.endSec !== null && clip.endSec > clip.startSec && prev.speaker === clip.speaker) {
+      const left = times?.lines[i - 1]?.at(-1);
+      const right = times?.lines[i]?.[0];
+      const gap = left && right ? right[0] - left[1] : null;
+      if (joinsSpeech(prev.text, clip.text, clip.speaker, clip.endSec - prev.startSec, gap) &&
+          !hasPause(wave, clip.startSec)) {
+        group.last = i;
+        group.clip = { ...prev, text: `${prev.text} ${clip.text}`, endSec: clip.endSec };
+        return;
+      }
+    }
+    groups.push({ first: i, last: i, clip });
+  });
+  return groups;
+}
+
+function hasPause(wave: Wave | null, time: number) {
+  if (!wave) return false;
+  const { peaks, pointsPerSec } = wave;
+  const center = Math.round(time * pointsPerSec);
+  const radius = Math.ceil(PHRASE_PAUSE_SEC * pointsPerSec);
+  const local = peaks.subarray(Math.max(0, center - radius), center + radius);
+  const threshold = Math.max(...local) * QUIET_RATIO;
+  let run = 0;
+  for (const peak of local) {
+    run = peak <= threshold ? run + 1 : 0;
+    if (run >= radius) return true;
+  }
+  return false;
+}
 
 /** Two adjacent quiet bins leave room on both sides for the player's pause latency. */
 function quietCut(wave: Wave | null, target: number, low: number, high: number) {
@@ -262,6 +316,17 @@ function quietCut(wave: Wave | null, target: number, low: number, high: number) 
     if (Math.max(peaks[i - 1], peaks[i]) <= loudest * QUIET_RATIO && delta < distance) {
       best = i / rate;
       distance = delta;
+    }
+  }
+  // Fast connected speech may have only one quiet bin between syllables.
+  if (distance === Infinity && loudest > 0) {
+    for (let i = first - 1; i <= last; i++) {
+      const middle = (i + 0.5) / rate;
+      const delta = Math.abs(middle - target);
+      if (middle >= low && middle <= high && peaks[i] <= loudest * QUIET_RATIO && delta < distance) {
+        best = middle;
+        distance = delta;
+      }
     }
   }
   return best;
@@ -304,10 +369,20 @@ export function timedDictationParts(line: TranscriptLine, spans: Span[] | undefi
   let startSec = line.startSec;
   let offset = 0;
   for (const text of parts) {
+    const left = spans[offset - 1];
+    const right = spans[offset];
     offset += wordsOf(text).length;
     const endSec = offset === spans.length ? line.endSec : speechCut(spans[offset - 1], spans[offset], wave);
     if (endSec === null || endSec <= startSec + MIN_CLIP_SEC || endSec > line.endSec) return [line];
-    result.push({ ...line, text, startSec, endSec });
+    const prev = result.at(-1);
+    if (prev && prev.startSec !== null && left && right &&
+        joinsSpeech(prev.text, text, line.speaker, endSec - prev.startSec, right[0] - left[1]) &&
+        !hasPause(wave, startSec)) {
+      prev.text += ` ${text}`;
+      prev.endSec = endSec;
+    } else {
+      result.push({ ...line, text, startSec, endSec });
+    }
     startSec = endSec;
   }
   return result;

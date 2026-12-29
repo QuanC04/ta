@@ -1,12 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dictationLines, timedDictationParts } from "../lib/transcript.ts";
+import { dictationGroups, dictationLines, timedDictationParts } from "../lib/transcript.ts";
 
 const lines = [
   { text: "Hello.", startSec: 0, endSec: 1.8 },
   { text: "Hi!", startSec: 1.8, endSec: 3 },
 ];
 const times = { lines: [[[1.3, 1.8]], [[1.8, 2.2]]] };
+
+test("keep short phrases together until the speaker changes", () => {
+  const clips = [
+    { text: "Well,", speaker: "A", startSec: 0, endSec: 1 },
+    { text: "I was thinking", speaker: "A", startSec: 1, endSec: 2 },
+    { text: "about going home.", speaker: "A", startSec: 2, endSec: 4 },
+    { text: "Right.", speaker: "B", startSec: 4, endSec: 5 },
+  ];
+  const groups = dictationGroups(clips, null, null);
+  assert.deepEqual(groups.map(g => [g.first, g.last]), [[0, 2], [3, 3]]);
+  assert.equal(groups[0].clip.text, "Well, I was thinking about going home.");
+  assert.equal(groups[0].clip.endSec, 4);
+  assert.equal(clips[0].text, "Well,");
+});
+
+test("respect pauses, duration, unknown speakers and explicit gaps", () => {
+  const same = lines.map(line => ({ ...line, speaker: "A" }));
+  assert.equal(dictationGroups(same, times, null).length, 1);
+  assert.equal(dictationGroups(lines, times, null).length, 2);
+  assert.equal(dictationGroups(same, { lines: [[[1, 1.3]], [[1.8, 2]]] }, null).length, 2);
+  assert.equal(dictationGroups(same, null, { pointsPerSec: 20, peaks: new Uint8Array(60).fill(200).fill(0, 32, 40) }).length, 2);
+  assert.equal(dictationGroups([same[0], { ...same[1], endSec: 10 }], null, null).length, 2);
+  assert.equal(dictationGroups([same[0], { ...same[1], startSec: 2 }], null, null).length, 2);
+});
+
+test("keep a continuous 14-word sentence intact even without a speaker label", () => {
+  const line = { text: "I wanted to go to the library and borrow a book for my sister.", speaker: null, startSec: 0, endSec: 6 };
+  const spans = Array.from({length: 14}, (_, i) => [i * 0.4, (i + 1) * 0.4]);
+  assert.equal(timedDictationParts(line, spans, null).length, 1);
+});
+
+test("find a short dip in fast speech", () => {
+  const peaks = new Uint8Array(60).fill(180);
+  peaks[39] = 2;
+  assert.equal(dictationLines(lines, times, { peaks, pointsPerSec: 20 })[0].endSec, 1.975);
+});
 
 test("remove the highlighting lead without changing stored timestamps", () => {
   const clips = dictationLines(lines, times, null);

@@ -356,6 +356,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Ghép câu khi Nghe chép**: nghe liền các mảnh đang nói dở hoặc câu ngắn (dưới 6 từ) của cùng người nói, tối đa 18 từ và 8 giây cho mỗi nhóm ghép. Giữ riêng khi đổi người, sau câu hỏi/cảm thán, khi có khoảng nghỉ từ 0,35 giây hoặc mốc cách nhau. Nếu thiếu nhãn người nói, chỉ ghép khi câu còn dang dở hoặc có từ nối ngay sau dấu chấm với khoảng nghỉ rất ngắn. Hiện phạm vi câu gốc, ví dụ “Câu 1–2/61”; điểm và luyện lại vẫn theo từng câu.
 - **Điểm ngắt Nghe chép**: giữa hai câu liền nhau có mốc tự động hoặc hai đoạn trong câu, dùng thời gian kết thúc từ trước và bắt đầu từ sau, bù 0,2 giây tô sáng sớm và ưu tiên khoảng lặng gần đó nếu dạng sóng đã tải khi mở tab. Giữ mốc đã chỉnh khác mốc tự động, khoảng nghỉ đặt riêng và lời thoại đã lưu. Thiếu mốc từ ở chỗ cần tách trong câu thì nghe cả câu.
 - **Nghe chép**: tên người được gợi ý dựa vào nhãn người nói, cách chào/giới thiệu và một số tên phổ biến. Tự gõ tên vẫn được điểm; bấm điền tính là dùng gợi ý.
 - **Tra từ và dịch câu**: ưu tiên Vilao GPT-5.6 Luna, dùng Gemini khi cần. Mỗi yêu cầu chưa có trong bộ nhớ đệm thử từng nhà cung cấp đã cấu hình tối đa một lần, theo thứ tự này.
@@ -419,3 +420,4 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-29: Thêm Vilao làm nguồn tra từ và dịch chính, Gemini dự phòng. Thêm `VILAO_BASE_URL`, `VILAO_API_KEY`, `VILAO_MODEL` vào `backend/.env.example` và hiển thị nguồn tra từ tương ứng.
 - 2026-12-30: Thêm gợi ý tên người và thao tác bấm để sửa, điền hoặc xóa từng từ trong ô Nghe chép.
 - 2026-12-30: Tách mốc phát Nghe chép khỏi mốc tô sáng từ, dùng chung điểm ngắt cho hai đoạn liền nhau để giảm lẫn âm cuối câu trước vào đầu câu sau.
+- 2026-12-30: Ghép các đoạn nói liền mạch trong Nghe chép, tìm cả khoảng lặng ngắn khi nói nhanh và giữ điểm theo từng câu gốc. Không cần chép lời lại.

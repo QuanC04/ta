@@ -3,6 +3,14 @@ import test from "node:test";
 import { compareDictation, editDictation, ownWordCount } from "../lib/dictation.ts";
 import { transcriptNames } from "../lib/dictation-names.ts";
 
+test("score each source line separately in a joined exercise", () => {
+  const correct = new Set([0, 1, 2, 3]);
+  const hinted = new Set([2]);
+  assert.equal(ownWordCount(correct, hinted, null, 0, 2), 2);
+  assert.equal(ownWordCount(correct, hinted, null, 2, 4), 1);
+  assert.equal(ownWordCount(correct, hinted, new Set([0, 1]), 2, 4), 0);
+});
+
 test("fix only the selected word and charge one hint", () => {
   const typed = "yes hi davi";
   const comparison = compareDictation("Yes, Hi, Debbie.", typed);

@@ -8,7 +8,7 @@ import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { compareDictation, editDictation, expectedWords, isPerfect, ownWordCount } from "@/lib/dictation";
 import { nameToken, transcriptNames } from "@/lib/dictation-names";
 import { CTRL_REWIND_SEC, DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS } from "@/lib/shortcuts";
-import { dictationLines, timedDictationParts } from "@/lib/transcript";
+import { dictationGroups, dictationLines, timedDictationParts } from "@/lib/transcript";
 import { Button } from "../ui/Button";
 import { fieldClass } from "../ui/field-styles";
 import { Kbd } from "../ui/Kbd";
@@ -34,16 +34,22 @@ function clearTimer(timer: { current: number | null }) {
 
 /** Keep the answer private until a check or an explicit hint. Only unassisted words earn credit. */
 export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex, selectDictation, replayDictation }: DictationPanelProps) {
-  const [index, setIndex] = useState(startIndex);
   const [part, setPart] = useState(0);
   // Late waveform downloads must not restart playback or move a cut during practice.
   const [wave] = useState(() => waveform.status === "ready" ? waveform : null);
   const times = wordTimes?.lines.length === lines.length ? wordTimes : null;
   const clips = useMemo(() => dictationLines(lines, times, wave), [lines, times, wave]);
-  const parts = useMemo(() => timedDictationParts(clips[index], times?.lines[index], wave), [clips, times, wave, index]);
+  const groups = useMemo(() => dictationGroups(clips, times, wave), [clips, times, wave]);
+  const [index, setIndex] = useState(() => groups.find((g) => g.last >= startIndex)?.first ?? 0);
   const partCounts = useRef(new Map<number, number>());
   /** The lines to go through when practising the weak ones again; null: the whole transcript. */
   const [practice, setPractice] = useState<number[] | null>(null);
+  const groupIndex = groups.findIndex((g) => g.last >= index);
+  const group = practice ? null : groups[groupIndex];
+  const lastIndex = group?.last ?? index;
+  const joined = lastIndex > index;
+  const parts = useMemo(() => group && group.last > group.first ? [group.clip] :
+    timedDictationParts(clips[index], times?.lines[index], wave), [group, clips, times, wave, index]);
   const { results, record } = useDictationResults(trackId);
   /** The words typed right when the answer was first shown (null: not shown before solving). */
   const beforeAnswer = useRef<ReadonlySet<number> | null>(null);
@@ -63,9 +69,9 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex
   const start = line?.startSec;
   const end = line?.endSec;
   const playable = start != null && end != null;
-  const step = practice ? practice.indexOf(index) : index;
-  const stepCount = practice ? practice.length : lines.length;
-  const lineAt = (s: number) => (practice ? practice[s] : s);
+  const step = practice ? practice.indexOf(index) : groupIndex;
+  const stepCount = practice ? practice.length : groups.length;
+  const lineAt = (s: number) => (practice ? practice[s] : groups[s]?.first);
   const lastPart = part === parts.length - 1;
   const isLast = lastPart && step >= stepCount - 1;
   const lastTry = results?.results.find((r) => r.position === index);
@@ -115,6 +121,26 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex
   /** The API tracks original lines. Weight parts by word count, including skipped parts. */
   const save = (finishLine: boolean) => {
     if (saved.current) return;
+    if (joined) {
+      if (!finishLine || (!typed.trim() && !beforeAnswer.current)) return;
+      saved.current = true;
+      let offset = 0;
+      const updated = new Map(scores);
+      const attempted = comparison.words.reduce((end, word) =>
+        word.kind === "ok" || word.kind === "wrong" ? word.index + 1 : end, 0);
+      for (let position = index; position <= lastIndex; position++) {
+        if (!beforeAnswer.current && offset >= attempted) break;
+        const size = expectedWords(lines[position].text).length;
+        if (!size) continue;
+        const earned = ownWordCount(correct, hinted, beforeAnswer.current, offset, offset + size);
+        const score = Math.round(100 * earned / size);
+        updated.set(position, score);
+        record(position, score);
+        offset += size;
+      }
+      setScores(updated);
+      return;
+    }
     const counts = partCounts.current;
     if (typed.trim() || beforeAnswer.current) counts.set(part, ownWordCount(correct, hinted, beforeAnswer.current));
     if (!finishLine || counts.size === 0) return;
@@ -195,6 +221,8 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex
 
   const stopPractice = () => {
     cancelAdvance();
+    const target = groups[groupIndex];
+    if (target.last > target.first) go(target.first, 0, true);
     setPractice(null);
   };
 
@@ -207,7 +235,7 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex
           ← {part === 0 ? "Câu trước" : "Đoạn trước"}
         </Button>
         <span className="tabular-nums">
-          Câu {step + 1}/{stepCount}
+          {practice ? `Câu ${step + 1}/${stepCount}` : `Câu ${index + 1}${joined ? `–${lastIndex + 1}` : ""}/${lines.length}`}
           {parts.length > 1 && ` · đoạn ${part + 1}/${parts.length}`}
           {practice && <span className="ml-1 text-ink-muted">(câu {index + 1} của bài)</span>}
           {line.speaker && <span className="ml-1 text-ink-muted">· {line.speaker}</span>}
@@ -228,7 +256,7 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, startIndex
         done={results?.done ?? null}
         lines={lines.length}
         weak={weak.length}
-        lastScore={lastTry?.lastScore ?? null}
+        lastScore={joined ? null : lastTry?.lastScore ?? null}
         practising={practice !== null}
         onPractice={startPractice}
         onStop={stopPractice}

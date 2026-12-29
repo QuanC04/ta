@@ -110,10 +110,12 @@ export function ownWordCount(
   correct: ReadonlySet<number>,
   hinted: ReadonlySet<number>,
   beforeAnswer: ReadonlySet<number> | null,
+  from = 0,
+  until = Infinity,
 ): number {
   const known = beforeAnswer ?? correct;
   let own = 0;
-  for (const i of known) if (!hinted.has(i)) own++;
+  for (const i of known) if (i >= from && i < until && !hinted.has(i)) own++;
   return own;
 }
 
