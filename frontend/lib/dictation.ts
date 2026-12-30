@@ -4,7 +4,7 @@ import type { DictationLineResult, TrackDictation } from "./api";
 
 /** `index` is the word's place in the line (as listed by `expectedWords`). */
 export type WordResult =
-  | { kind: "ok"; word: string; index: number }
+  | { kind: "ok"; word: string; index: number; typedCount?: number }
   /** typed `typed` where the text says `word` */
   | { kind: "wrong"; word: string; typed: string; index: number }
   | { kind: "missing"; word: string; index: number }
@@ -18,16 +18,37 @@ export interface DictationResult {
   score: number;
 }
 
+const units = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const teens = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const numberWords = new Map<string, string>();
+[...units, ...teens].forEach((word, i) => numberWords.set(word, String(i)));
+tens.forEach((ten, i) => {
+  const base = (i + 2) * 10;
+  numberWords.set(ten, String(base));
+  units.forEach((unit, j) => {
+    if (j) numberWords.set(`${ten}-${unit}`, String(base + j));
+  });
+});
+
 /** Words as displayed (with punctuation) and the form they are compared in. */
 function words(text: string) {
-  return Array.from(text.matchAll(/\S+/g), ({ 0: shown, index }) => ({
-    index,
-    shown,
-    key: shown
-      .toLowerCase()
-      .replace(/[’‘]/g, "'")
-      .replace(/[^a-z0-9']/g, ""),
-  })).filter((w) => w.key);
+  const tokens = Array.from(text.matchAll(/\S+/g), ({ 0: shown, index }) => {
+    const lower = shown.toLowerCase().replace(/[’‘]/g, "'");
+    const spelling = lower.replace(/^[("“]+|[.,!?:;)"”]+$/g, "");
+    // Preserve decimal points, signs and ranges instead of turning e.g. 2.4 into 24.
+    const key = numberWords.get(spelling) ?? (/\d/.test(spelling)
+      ? spelling.replace(/^[£$€]|%$/g, "").replace(/,(?=\d{3}\b)/g, "")
+      : lower.replace(/[^a-z0-9']/g, ""));
+    return { index, shown, key, spelling, pair: undefined as string | undefined };
+  }).filter((w) => w.key);
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const word = tokens[i];
+    if (tens.includes(word.spelling) && !/[,.;:!?]$/.test(word.shown)) {
+      word.pair = numberWords.get(`${word.spelling}-${tokens[i + 1].spelling}`);
+    }
+  }
+  return tokens;
 }
 
 /**
@@ -40,7 +61,12 @@ export function compareDictation(expected: string, typed: string): DictationResu
   const lcs = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i][j] = a[i].key === b[j].key ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      let best = Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      if (a[i].key === b[j].key) best = Math.max(best, 1 + lcs[i + 1][j + 1]);
+      // "twenty four" ↔ "24": score each original transcript word, including after a hint.
+      if (a[i].pair === b[j].key) best = Math.max(best, 2 + lcs[i + 2][j + 1]);
+      if (a[i].key === b[j].pair) best = Math.max(best, 1 + lcs[i + 1][j + 2]);
+      lcs[i][j] = best;
     }
   }
 
@@ -48,7 +74,16 @@ export function compareDictation(expected: string, typed: string): DictationResu
   let i = 0;
   let j = 0;
   while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i].key === b[j].key) {
+    if (i < a.length && j < b.length && a[i].pair === b[j].key && lcs[i][j] === 2 + lcs[i + 2][j + 1]) {
+      result.push({ kind: "ok", word: a[i].shown, index: i });
+      result.push({ kind: "ok", word: a[i + 1].shown, index: i + 1, typedCount: 0 });
+      i += 2;
+      j++;
+    } else if (i < a.length && j < b.length && a[i].key === b[j].pair && lcs[i][j] === 1 + lcs[i + 1][j + 2]) {
+      result.push({ kind: "ok", word: a[i].shown, index: i, typedCount: 2 });
+      i++;
+      j += 2;
+    } else if (i < a.length && j < b.length && a[i].key === b[j].key && lcs[i][j] === 1 + lcs[i + 1][j + 1]) {
       result.push({ kind: "ok", word: a[i].shown, index: i });
       i++;
       j++;
@@ -79,7 +114,10 @@ export function expectedWords(text: string): string[] {
 export function editDictation(typed: string, comparison: DictationResult, at: number) {
   const entry = comparison.words[at];
   if (!entry || entry.kind === "ok") return null;
-  const offset = comparison.words.slice(0, at).filter((w) => w.kind !== "missing").length;
+  const offset = comparison.words.slice(0, at).reduce((sum, w) => {
+    if (w.kind === "missing") return sum;
+    return sum + (w.kind === "ok" ? w.typedCount ?? 1 : 1);
+  }, 0);
   const token = words(typed)[offset];
   const start = token?.index ?? typed.length;
   const end = start + (entry.kind === "missing" ? 0 : token?.shown.length ?? 0);
