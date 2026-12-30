@@ -1,5 +1,5 @@
 import { BadGatewayException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import type { DictionaryAiClient } from './dictionary-ai.client.js';
+import type { AiOperation, DictionaryAiClient } from './dictionary-ai.client.js';
 import { FreeDictionaryClient } from './free-dictionary.client.js';
 import { GeminiClient } from './gemini.client.js';
 import { VilaoClient } from './vilao.client.js';
@@ -60,15 +60,16 @@ export class DictionaryService {
   }
 
   /** Try each configured provider once. Only send data to Gemini if Vilao can't answer. */
-  private async askAi<T>(operation: string, run: (client: DictionaryAiClient) => Promise<T>) {
+  private async askAi<T>(operation: AiOperation, run: (client: DictionaryAiClient) => Promise<T>) {
     const providers = [['vilao', this.vilao], ['gemini', this.gemini]] as const;
     for (const [source, client] of providers) {
       if (!client.enabled) continue;
       try {
         return { source, value: await run(client) };
-      } catch {
+      } catch (error) {
         // Upstream messages may contain credentials or user input.
-        this.logger.warn(`${source} ${operation} failed`);
+        const timedOut = error instanceof Error && error.name === 'TimeoutError';
+        this.logger.warn(`${source} ${operation} ${timedOut ? 'timed out' : 'failed'}`);
       }
     }
     return null;

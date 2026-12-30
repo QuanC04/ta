@@ -28,18 +28,20 @@ const translationSchema = z.object({ translation: z.string().trim().min(1) });
 const senseFormat = z.toJSONSchema(senseSchema, { target: 'openapi-3.0' });
 const translationFormat = z.toJSONSchema(translationSchema, { target: 'openapi-3.0' });
 
+export type AiOperation = 'lookup' | 'translation';
+
 export abstract class DictionaryAiClient {
   abstract get enabled(): boolean;
-  protected abstract generate(instruction: string, input: string, schema: object): Promise<unknown>;
+  protected abstract generate(instruction: string, input: string, schema: object, operation: AiOperation): Promise<unknown>;
 
   async lookup(word: string, context: string): Promise<WordSense> {
     const input = context ? `Word: ${word}\nSentence: ${context}` : `Word: ${word}`;
-    const output = await this.generate(LOOKUP, input, senseFormat);
+    const output = await this.generate(LOOKUP, input, senseFormat, 'lookup');
     return cleanSense(word, senseSchema.parse(output));
   }
 
   async translate(text: string): Promise<string> {
-    const output = await this.generate(TRANSLATE, text, translationFormat);
+    const output = await this.generate(TRANSLATE, text, translationFormat, 'translation');
     return translationSchema.parse(output).translation;
   }
 }

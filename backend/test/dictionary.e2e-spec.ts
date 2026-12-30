@@ -71,11 +71,15 @@ describe('/dictionary (e2e, no MySQL, no network)', () => {
     });
   });
 
-  it.each([402, 429, 503, 200])('falls back to Gemini for Vilao HTTP %s or an empty response', async (status) => {
+  it.each([402, 429, 503, 200, 'timeout'] as const)('falls back to Gemini on Vilao failure (%s)', async (status) => {
     vilao.apiKey = 'primary';
     options.apiKey = 'backup';
     fakeFetch.mockClear();
-    fakeFetch.mockResolvedValueOnce(json({ choices: [{ message: { content: '{"translation":" "}' } }] }, status));
+    if (status === 'timeout') {
+      fakeFetch.mockRejectedValueOnce(new DOMException('Request timed out', 'TimeoutError'));
+    } else {
+      fakeFetch.mockResolvedValueOnce(json({ choices: [{ message: { content: '{"translation":" "}' } }] }, status));
+    }
     fakeFetch.mockResolvedValueOnce(json({ output_text: '{"translation":"Xin chào."}' }));
     const translate = () => request(app.getHttpServer()).post('/dictionary/translate').send({ text: `Hello ${status}` });
     await translate().expect(200, { translation: 'Xin chào.' });
