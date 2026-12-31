@@ -31,6 +31,48 @@ tens.forEach((ten, i) => {
   });
 });
 
+// Compare a pair as a single alternative without expanding the transcript or shifting hint indices.
+const contractions = new Map<string, string>([
+  ["i am", "i'm"], ["let us", "let's"], ["can not", "can't"], ["will not", "won't"], ["shall not", "shan't"],
+]);
+for (const verb of ["is", "are", "was", "were", "do", "does", "did", "has", "have", "had",
+  "could", "would", "should", "must", "need", "might", "dare", "ought"]) {
+  contractions.set(`${verb} not`, `${verb}n't`);
+}
+for (const subject of ["you", "we", "they", "who", "what", "where", "how", "there"]) {
+  contractions.set(`${subject} are`, `${subject}'re`);
+}
+for (const subject of ["i", "you", "we", "they", "should", "would", "could", "might", "must", "will", "who"]) {
+  contractions.set(`${subject} have`, `${subject}'ve`);
+}
+for (const question of ["who", "what", "when", "where", "why", "how"]) {
+  contractions.set(`${question} did`, `${question}'d`);
+}
+const singular = new Set(["he", "she", "it", "that", "there", "here", "who", "what", "when", "where", "why", "how"]);
+const modalSubjects = new Set(["i", "you", "he", "she", "it", "we", "they", "who", "what", "where", "how", "that", "there"]);
+const participles = new Set([
+  "been", "become", "begun", "bought", "brought", "built", "caught", "chosen", "come", "cut", "done", "driven",
+  "drunk", "eaten", "fallen", "felt", "found", "forgotten", "given", "gone", "got", "gotten", "grown", "had",
+  "heard", "held", "kept", "known", "left", "lost", "made", "met", "paid", "put", "read", "run", "said", "seen",
+  "sent", "set", "shown", "slept", "sold", "spoken", "spent", "stood", "taken", "thought", "told", "won", "written",
+]);
+
+/** Only contract known subjects: a possessive like "Sam's bag" is not "Sam is bag". */
+function contraction(first: string, second: string, next: string): string | undefined {
+  const fixed = contractions.get(`${first} ${second}`);
+  if (fixed) return fixed;
+  const participle = participles.has(next) || (next.endsWith("ed") && !next.endsWith("eed"));
+  if (singular.has(first)) {
+    if (second === "is" && next !== "been") return `${first}'s`;
+    if (second === "has" && (!next || participle)) return `${first}'s`;
+  }
+  if (modalSubjects.has(first)) {
+    if (second === "will") return `${first}'ll`;
+    if (second === "had" && (!next || participle || next === "better")) return `${first}'d`;
+    if (second === "would" && (!participle || /^(become|come|cut|put|read|run|set)$/.test(next))) return `${first}'d`;
+  }
+}
+
 /** Words as displayed (with punctuation) and the form they are compared in. */
 function words(text: string) {
   const tokens = Array.from(text.matchAll(/\S+/g), ({ 0: shown, index }) => {
@@ -40,12 +82,19 @@ function words(text: string) {
     const key = numberWords.get(spelling) ?? (/\d/.test(spelling)
       ? spelling.replace(/^[£$€]|%$/g, "").replace(/,(?=\d{3}\b)/g, "")
       : lower.replace(/[^a-z0-9']/g, ""));
-    return { index, shown, key, spelling, pair: undefined as string | undefined };
+    return { index, shown, key: key === "cannot" ? "can't" : key, spelling, pair: undefined as string | undefined };
   }).filter((w) => w.key);
   for (let i = 0; i + 1 < tokens.length; i++) {
     const word = tokens[i];
-    if (tens.includes(word.spelling) && !/[,.;:!?]$/.test(word.shown)) {
-      word.pair = numberWords.get(`${word.spelling}-${tokens[i + 1].spelling}`);
+    if (/[,.;:!?]$/.test(word.shown)) continue;
+    const second = tokens[i + 1];
+    if (tens.includes(word.spelling)) {
+      word.pair = numberWords.get(`${word.spelling}-${second.spelling}`);
+    } else {
+      const after = tokens[i + 2]?.key;
+      const next = /^(already|always|ever|just|never|not|only|really|still|also)$/.test(after)
+        ? tokens[i + 3]?.key : after;
+      word.pair = contraction(word.key, second.key, next ?? "");
     }
   }
   return tokens;
@@ -63,7 +112,7 @@ export function compareDictation(expected: string, typed: string): DictationResu
     for (let j = b.length - 1; j >= 0; j--) {
       let best = Math.max(lcs[i + 1][j], lcs[i][j + 1]);
       if (a[i].key === b[j].key) best = Math.max(best, 1 + lcs[i + 1][j + 1]);
-      // "twenty four" ↔ "24": score each original transcript word, including after a hint.
+      // "we are" ↔ "we're" and "twenty four" ↔ "24" retain the original transcript word count.
       if (a[i].pair === b[j].key) best = Math.max(best, 2 + lcs[i + 2][j + 1]);
       if (a[i].key === b[j].pair) best = Math.max(best, 1 + lcs[i + 1][j + 2]);
       lcs[i][j] = best;

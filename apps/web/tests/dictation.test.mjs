@@ -3,6 +3,63 @@ import test from "node:test";
 import { compareDictation, editDictation, isPerfect, ownWordCount } from "../lib/dictation.ts";
 import { transcriptNames } from "../lib/dictation-names.ts";
 
+test("accept contractions in both directions while scoring the original words", () => {
+  for (const [short, long] of [
+    ["We’re ready.", "we are ready"],
+    ["I'm sure you're right.", "I am sure you are right."],
+    ["We'll leave at 4.", "we will leave at four"],
+    ["They've seen it.", "they have seen it"],
+    ["He’s here.", "he is here"],
+    ["She's just finished.", "she has just finished"],
+    ["It's been fun.", "it has been fun"],
+    ["There's a bus.", "there is a bus"],
+    ["I'd like tea.", "I would like tea."],
+    ["I'd already eaten.", "I had already eaten."],
+    ["You'd better go.", "you had better go"],
+    ["What'd you say?", "what did you say"],
+    ["Let's go!", "let us go"],
+    ["I can't wait.", "I cannot wait."],
+    ["I can't wait.", "I can not wait."],
+    ["They won't come.", "they will not come"],
+    ["Don't panic.", "do not panic"],
+    ["He isn't here.", "he is not here"],
+    ["You shouldn't go.", "you should not go"],
+    ["They could've told us.", "they could have told us"],
+    ["We're not sure they've got 24.", "we are not sure they have got twenty four"],
+  ]) {
+    for (const [expected, typed] of [[short, long], [long, short]]) {
+      const result = compareDictation(expected, typed);
+      assert.ok(isPerfect(result), `${expected} vs ${typed}`);
+      assert.deepEqual(result.words.map(w => w.word), expected.split(" "));
+      assert.equal(result.score, 100);
+    }
+  }
+});
+
+test("keep possessives, missing apostrophes and incompatible auxiliaries distinct", () => {
+  for (const [expected, typed] of [
+    ["We're ready", "were ready"], ["I'll go", "ill go"], ["we're ready", "we were ready"],
+    ["Sam's bag", "Sam is bag"], ["its tail", "it is tail"], ["he's happy", "he has happy"],
+    ["I'd go", "I had go"], ["I'd gone", "I would gone"], ["don't go", "do go"],
+    ["We're ready", "we, are ready"], ["we're here", "we're are here"],
+  ]) assert.equal(isPerfect(compareDictation(expected, typed)), false, `${expected} vs ${typed}`);
+});
+
+test("keep edits and hints aligned after contracted and expanded words", () => {
+  for (const [expected, typed, at, fixed] of [
+    ["We're at home.", "we are at work", 2, "we are at home."],
+    ["We are at home.", "we're at work", 3, "we're at home."],
+    ["We are ready.", "we're very ready", 2, "we're ready"],
+    ["We're not late.", "we are late", 1, "we are not late"],
+  ]) {
+    const comparison = compareDictation(expected, typed);
+    assert.equal(editDictation(typed, comparison, at).text, fixed);
+  }
+  const result = compareDictation("We are ready.", "we're ready");
+  const correct = new Set(result.words.map(w => w.index));
+  assert.equal(ownWordCount(correct, new Set([1]), null), 2);
+});
+
 test("accept digits and English numbers in either direction, keeping the original words", () => {
   for (const [expected, typed] of [
     ["We have FOUR tickets.", "we have 4 tickets"],
