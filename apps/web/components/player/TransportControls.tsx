@@ -2,20 +2,21 @@ import { CTRL_REWIND_SEC, SEEK_LARGE_SEC, SEEK_SMALL_SEC } from "@/lib/shortcuts
 
 interface TransportControlsProps {
   playing: boolean;
+  dictating: boolean;
   onTogglePlay: () => void;
   onBack: (sec: number) => void;
   onForward: (sec: number) => void;
 }
 
 /** The play button is the one strong accent of the page. */
-export function TransportControls({ playing, onTogglePlay, onBack, onForward }: TransportControlsProps) {
+export function TransportControls({ playing, dictating, onTogglePlay, onBack, onForward }: TransportControlsProps) {
   const playLabel = playing ? "Dừng (Space)" : "Phát (Space)";
   return (
     <div className="flex items-center justify-center gap-1.5 sm:gap-2">
       <SeekButton label={`Lùi ${SEEK_LARGE_SEC} giây (←)`} onClick={() => onBack(SEEK_LARGE_SEC)}>
         −{SEEK_LARGE_SEC}s
       </SeekButton>
-      <SeekButton label={`Lùi ${CTRL_REWIND_SEC} giây (Ctrl)`} onClick={() => onBack(CTRL_REWIND_SEC)}>
+      <SeekButton label={`Lùi ${CTRL_REWIND_SEC} giây${dictating ? "" : " (Ctrl)"}`} onClick={() => onBack(CTRL_REWIND_SEC)}>
         −{CTRL_REWIND_SEC}s
       </SeekButton>
       <button

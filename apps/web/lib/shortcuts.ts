@@ -26,7 +26,7 @@ export const SYNC_NUDGE_SEC = 0.1;
 
 /** Shown in the help panel; keep in sync with docs/PROJECT.md. */
 export const SHORTCUTS: { keys: string; action: string }[] = [
-  { keys: "Ctrl (nhấn rồi thả)", action: `Lùi ${CTRL_REWIND_SEC} giây, kể cả khi gõ chữ. Trong Nghe chép, nghe lại đoạn nếu đã dừng` },
+  { keys: "Ctrl (nhấn rồi thả)", action: `Nghe chép: nghe lại từ đầu đoạn đang chép. Các chế độ khác: lùi ${CTRL_REWIND_SEC} giây` },
   { keys: "Space", action: "Phát / Dừng" },
   { keys: "← / →", action: `Lùi / Tiến ${SEEK_LARGE_SEC} giây` },
   { keys: "Shift + ← / →", action: `Lùi / Tiến ${SEEK_SMALL_SEC} giây` },
@@ -64,10 +64,10 @@ export const DICTATION_AUTO_NEXT_MS = 900;
 
 /** Keys of the dictation box; keep in sync with docs/PROJECT.md. */
 export const DICTATION_SHORTCUTS: { keys: string; action: string }[] = [
-  { keys: "Enter", action: "Kiểm tra: hiện từ đúng và dấu sao cho từ sai hoặc thiếu. Đúng hết thì Enter để đi tiếp" },
+  { keys: "Enter", action: "Kiểm tra. Đúng hết thì hiện bản dịch, nhấn Enter lần nữa để đi tiếp" },
   { keys: "Shift + Enter", action: "Nghe lại từ đầu đoạn đang chép" },
   { keys: "Tab", action: "Gợi ý 1 từ tiếp theo (Shift + Tab để rời ô gõ)" },
-  { keys: "Ctrl (nhấn rồi thả)", action: `Đang phát: lùi ${CTRL_REWIND_SEC} giây trong đoạn. Đã dừng: nghe lại từ đầu đoạn` },
+  { keys: "Ctrl (nhấn rồi thả)", action: "Nghe lại từ đầu đoạn đang chép, kể cả khi đang phát" },
 ];
 
 /** Keys of the flashcard review screen; keep in sync with docs/PROJECT.md. */

@@ -196,10 +196,6 @@ export function AudioPlayer({
 
   // --- Keyboard --------------------------------------------------------------
   const back = (sec: number) => {
-    if (sec === CTRL_REWIND_SEC && !playing && actions.replayDictation()) {
-      show("↺ Nghe lại");
-      return;
-    }
     actions.seekBy(-sec);
     show(`⟲ ${sec}s`);
   };
@@ -209,7 +205,10 @@ export function AudioPlayer({
   };
 
   useKeyboardShortcuts({
-    onCtrlTap: () => back(CTRL_REWIND_SEC),
+    onCtrlTap: () => {
+      if (mode !== "dictation") return back(CTRL_REWIND_SEC);
+      if (actions.replayDictation()) show("↺ Nghe lại");
+    },
     onKey: (key, event) => {
       if (/^[0-9]$/.test(key)) {
         actions.seekToFraction(Number(key) / 10);
@@ -345,7 +344,13 @@ export function AudioPlayer({
             onSeek={actions.seekTo}
           />
 
-          <TransportControls playing={playing} onTogglePlay={actions.togglePlay} onBack={back} onForward={forward} />
+          <TransportControls
+            playing={playing}
+            dictating={mode === "dictation"}
+            onTogglePlay={actions.togglePlay}
+            onBack={back}
+            onForward={forward}
+          />
         </div>
       </Card>
 

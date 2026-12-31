@@ -9,7 +9,7 @@ export default function Home() {
   return (
     <Page width="medium">
       <p className="text-ink-muted">
-        Tải file MP3 lên rồi nghe. Bấm <Kbd>Ctrl</Kbd> để lùi {CTRL_REWIND_SEC} giây.
+        Tải file MP3 lên rồi nghe. Bấm <Kbd>Ctrl</Kbd> để lùi {CTRL_REWIND_SEC} giây hoặc nghe lại từ đầu đoạn trong Nghe chép.
       </p>
 
       {/* Summary: one column on narrow screens; the resume card is the big one. */}

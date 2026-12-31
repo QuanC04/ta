@@ -7,7 +7,7 @@ import type { WaveformState } from "@/hooks/useWaveform";
 import type { TranscriptLine, WordTimes } from "@/lib/api";
 import { compareDictation, editDictation, expectedWords, isPerfect, ownWordCount } from "@/lib/dictation";
 import { nameToken, transcriptNames } from "@/lib/dictation-names";
-import { CTRL_REWIND_SEC, DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS } from "@/lib/shortcuts";
+import { DICTATION_AUTO_NEXT_MS, DICTATION_SHORTCUTS } from "@/lib/shortcuts";
 import { dictationGroups, dictationLines, timedDictationParts } from "@/lib/transcript";
 import { Button } from "../ui/Button";
 import { fieldClass } from "../ui/field-styles";
@@ -60,7 +60,7 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, buffer, st
   const [checked, setChecked] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [hinted, setHinted] = useState<ReadonlySet<number>>(NO_WORDS);
-  const [autoNext, setAutoNext] = useState(true);
+  const [autoNext, setAutoNext] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [scores, setScores] = useState<Map<number, number>>(new Map());
   const box = useRef<HTMLTextAreaElement>(null);
@@ -281,7 +281,7 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, buffer, st
           else if (solved) forward();
           else check();
         }}
-        placeholder={`Gõ lại câu vừa nghe… (Enter: kiểm tra · Shift+Enter: nghe lại · Tab: gợi ý 1 từ · Ctrl: lùi ${CTRL_REWIND_SEC}s khi phát, nghe lại khi dừng)`}
+        placeholder="Gõ lại câu vừa nghe… (Enter: kiểm tra · Ctrl hoặc Shift+Enter: nghe lại từ đầu · Tab: gợi ý 1 từ)"
         aria-label="Gõ lại câu vừa nghe"
         // A phone keyboard must not fix spelling or suggest words: that would type the answer.
         autoComplete="off"
@@ -335,7 +335,11 @@ export function DictationPanel({ trackId, lines, wordTimes, waveform, buffer, st
         >
           {revealed ? "Ẩn đáp án" : "Hiện đáp án"}
         </Button>
-        <LineTranslation key={`${index}-${part}-${practice !== null}`} text={line.text} />
+        <LineTranslation
+          key={`${index}-${part}-${practice !== null}`}
+          text={line.text}
+          dictation={solved ? "solved" : "typing"}
+        />
         <label className="ml-auto flex items-center gap-1.5 text-ink-muted">
           <input
             type="checkbox"

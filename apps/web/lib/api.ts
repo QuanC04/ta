@@ -661,11 +661,19 @@ export const login = (password: string) =>
     400: "Backend này không đặt mật khẩu (APP_PASSWORD).",
   });
 
-export const translateLine = (text: string) =>
-  request<{ translation: string }>("/dictionary/translate", json("POST", { text }), {
+// A manual reveal or a return to the same exercise can overlap the background request.
+const pendingTranslations = new Map<string, Promise<{ translation: string }>>();
+
+export function translateLine(text: string) {
+  const pending = pendingTranslations.get(text);
+  if (pending) return pending;
+  const translation = request<{ translation: string }>("/dictionary/translate", json("POST", { text }), {
     503: "Máy chủ chưa cấu hình dịch câu.",
     502: "Chưa dịch được câu này. Hãy thử lại sau.",
-  });
+  }).finally(() => pendingTranslations.delete(text));
+  pendingTranslations.set(text, translation);
+  return translation;
+}
 
 /** What the dictionary knows about a word (GET /dictionary). */
 export interface WordInfo {
