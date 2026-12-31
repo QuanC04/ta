@@ -12,22 +12,52 @@ Ngoài phạm vi hiện tại: Nói, Đọc, Viết, Ngữ pháp (chỉ cân nh�
 
 ## 2. Kiến trúc
 
+### Cấu trúc thư mục
+
+```text
+apps/
+├── server/                       NestJS, pnpm, cổng 3000
+│   ├── src/
+│   │   ├── common/               Tiện ích chung, HTTP client
+│   │   ├── configs/              Cấu hình và kiểm tra biến môi trường
+│   │   ├── database/             Kết nối MySQL, schema và lỗi Drizzle
+│   │   ├── modules/              Mỗi tính năng một thư mục, gồm cả health cho GET /
+│   │   ├── shared/storage/       Lưu trữ âm thanh dùng chung
+│   │   ├── types/                Kiểu TypeScript dùng chung
+│   │   ├── app.module.ts
+│   │   ├── configure-application.ts
+│   │   └── main.ts
+│   ├── drizzle/                  Migration SQL
+│   ├── scripts/
+│   └── test/                     Kiểm thử đầu cuối
+└── web/                          Next.js, npm, cổng 3001
+    ├── app/
+    ├── components/
+    ├── hooks/
+    ├── lib/
+    ├── public/
+    ├── scripts/
+    └── tests/
+```
+
+### Luồng dữ liệu
+
 ```
 Trình duyệt ──► frontend (Next.js 16, cổng 3001)
                     │  fetch / XHR (REST, JSON + multipart)
                     ▼
                backend (NestJS 12, cổng 3000)
-                 ├─► MySQL 8 (thông tin bài nghe, tiến độ)  ← DATABASE_URL trong backend/.env
+                 ├─► MySQL 8 (thông tin bài nghe, tiến độ)  ← DATABASE_URL trong apps/server/.env
                  └─► file MP3 (tên do server đặt: <uuid>.mp3):
-                       Cloudflare R2 (bucket, khi đặt R2_* trong backend/.env)
-                       hoặc backend/uploads/ trên máy (khi không đặt)
+                       Cloudflare R2 (bucket, khi đặt R2_* trong apps/server/.env)
+                       hoặc apps/server/uploads/ trên máy (khi không đặt)
 ```
 
 - Trình duyệt phát MP3 qua `GET /tracks/:id/audio`. File trên R2: backend chuyển hướng (302) tới **link ký tạm** của bucket (hết hạn sau 12 giờ), trình duyệt tải thẳng từ R2. File trên máy: backend tự gửi file. Cả hai hỗ trợ **HTTP Range (206)**, nên tua tới bất kỳ đâu mà không phải tải cả file.
 - DB không lưu link: cột `file_name` là khóa (tên file) trong bucket / thư mục, link được ký mới mỗi lần cần, nên đổi domain hay bật public sau này không phải sửa dữ liệu.
 - Tài nguyên máy: MP3 khoảng 1 MB/phút; NestJS khoảng 50–100 MB RAM; MySQL chỉ lưu vài KB mỗi bài.
 - File trên R2 mà máy này vẫn còn bản trong `UPLOAD_DIR` (bài tải lên trước khi có bucket, chưa chép lên): backend đọc và phát bản trên máy, không ký link R2 (`AudioStore.diskFor`, đĩa `LOCAL_AUDIO_COPY`). Trước đây những bài này báo 404.
-- **Hai nơi chạy backend, hai DB riêng**: trên **Render** (dùng từ điện thoại; biến môi trường đặt trong dashboard Render, `DATABASE_URL` trỏ tới **TiDB Cloud**) và trên **máy này** (`backend/.env`, MySQL trên máy). Hai DB không chung dữ liệu (bài, lời thoại, thẻ, kết quả nghe chép, thống kê). Biến môi trường mới phải đặt ở cả hai nơi; mỗi nơi tự chạy migration khi backend khởi động.
+- **Hai nơi chạy backend, hai DB riêng**: trên **Render** (dùng từ điện thoại; biến môi trường đặt trong dashboard Render, `DATABASE_URL` trỏ tới **TiDB Cloud**) và trên **máy này** (`apps/server/.env`, MySQL trên máy). Hai DB không chung dữ liệu (bài, lời thoại, thẻ, kết quả nghe chép, thống kê). Biến môi trường mới phải đặt ở cả hai nơi; mỗi nơi tự chạy migration khi backend khởi động.
 - **Khóa bằng mật khẩu** (khi đặt `APP_PASSWORD` + `AUTH_SECRET`; module `auth`): mọi route cần `Authorization: Bearer <token>` (guard toàn cục của `@nestjs/authentication`), trừ `GET /`, `POST /auth/login` và link MP3 đã ký. Frontend gặp 401 thì mở màn "Nhập mật khẩu" (`components/auth/SignInGate.tsx`), giữ token trong `localStorage` của máy đó (`lib/auth.ts`, khoảng 180 ngày) rồi tải lại trang. MP3 phát bằng link ký `?exp=&sig=` (HMAC-SHA256 bằng `AUTH_SECRET`, hết hạn sau khoảng 7 ngày, tròn theo ngày) vì `<audio src>` không gửi được header; không dùng cookie vì Safari chặn cookie bên thứ ba (Vercel và onrender.com là hai site khác nhau). Đổi `AUTH_SECRET` thì mọi token và link cũ hết hiệu lực. Không đặt `APP_PASSWORD` thì API mở như cũ (backend ghi cảnh báo khi khởi động). Đăng nhập giới hạn 10 lần / 10 phút (sau proxy của Render mọi người dùng chung một IP, nên giới hạn gần như cho cả server).
 - **Render ngủ** (gói miễn phí nghỉ sau 15 phút không dùng): khi mở ứng dụng, frontend gọi `GET /`. Chỉ hiện “Đang kết nối với máy chủ…” dưới thanh tab nếu sau 2,5 giây vẫn đang kiểm tra và chưa có API nào phản hồi ngoài lỗi 502/503/504. Ẩn khi có phản hồi, khi trình duyệt báo mất mạng hoặc sau tối đa 90 giây. Lời gọi đọc (GET) lỗi mạng hoặc 502/503/504 tự thử lại tới 90 giây (chờ 2, 4, 6 rồi mỗi 8 giây), lời gọi ghi không thử lại. Backend ở `localhost` không có banner, không thử lại (`lib/server-wake.ts`).
 
@@ -92,14 +122,14 @@ Trình duyệt ──► frontend (Next.js 16, cổng 3001)
 - `listening_days`: `id`, `day` (ngày theo giờ máy người dùng), `track_id` (→ `tracks`, xóa bài thì đặt NULL nhưng vẫn tính vào tổng), `seconds`; unique (`day`, `track_id`).
 - `dictation_attempts`: `id`, `track_id` (→ `tracks`, xóa bài thì xóa theo), `position` (câu thứ mấy trong lời thoại, từ 0), `line_text` (chữ của câu lúc gõ: câu sửa sau đó thì tính lại), `score` (phần trăm số từ tự gõ đúng, không cần gợi ý / đáp án), `day` (ngày theo giờ máy người dùng), `created_at`. Lần gõ cuối của câu dưới 100 thì câu là "hay sai".
 
-Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động. **Sau khi kéo code có migration mới, khởi động lại backend.**
+Migration nằm trong `apps/server/drizzle/`, app tự áp dụng khi khởi động. **Sau khi kéo code có migration mới, khởi động lại backend.**
 
 ### Giao diện (frontend)
 - Phong cách: nền kem/giấy ấm, chữ nâu, card bo tròn với bóng mềm, lớp vân giấy rất nhẹ; chế độ tối nâu cacao theo cài đặt máy (`prefers-color-scheme`). Font: Fraunces (tiêu đề), Nunito (nội dung), Geist Mono (giờ, phím).
-- **Mọi màu, bo góc, bóng, thời lượng chuyển động là token** trong `frontend/app/globals.css` (`:root` + bản tối); component chỉ dùng utility theo tên nghĩa (`bg-surface`, `text-ink-muted`, `bg-accent`, `rounded-card`, `shadow-soft`…), không dùng màu Tailwind mặc định hay `dark:`. Dạng sóng (canvas) đọc màu `--wave-*` qua `hooks/useThemeColors.ts`.
-- Phần dùng chung ở `frontend/components/ui/`: `Card`, `Button`/`ButtonLink`, `Chip`, `SegmentedControl`, `Badge`, `Kbd`, `Notice`, `Page`, `BackLink`, class ô nhập (`field-styles.ts`), link (`link-styles.ts`).
-- **Thanh tab** ở đầu mọi trang (`frontend/components/nav/`): **Nghe** (`/`, cả `/listen/*` và `/folders/*`) · **Từ vựng** (`/vocab/*`) · **Thống kê** (`/stats`). Tab đang mở lấy từ đoạn đầu của đường dẫn (`useSelectedLayoutSegment`, bọc `Suspense` vì dự án bật `cacheComponents`). Tab Từ vựng có số màu đào = thẻ cần ôn + thẻ mới hôm nay (đọc lại mỗi lần đổi trang). Thanh tab không dính khi cuộn, vì trang lời thoại đã có thanh `sticky` riêng.
-- **Toast** báo kết quả sau mỗi thao tác sửa dữ liệu do người dùng bấm (`frontend/components/toast/`, gọi bằng `useToast()` trong `hooks/useToast.ts`: `toast.success(…)`, `toast.error(…)`, `toast.info(…)`; `ToastProvider` đặt trong `app/layout.tsx`). Góc dưới bên phải (màn hẹp: hết bề ngang ở đáy), xa trình phát ở đầu trang nghe và thanh khớp thời gian dính ở trên; tối đa 4 cái xếp chồng; tự đóng sau 3,5 giây (lỗi 6 giây), dừng đếm khi rê chuột hoặc focus vào, có nút ×. Thời gian và số toast tối đa ở `frontend/lib/toast.ts`. Trình đọc màn hình: kết quả đọc lịch sự (`role="status"`), lỗi đọc ngay (`aria-live="assertive"`).
+- **Mọi màu, bo góc, bóng, thời lượng chuyển động là token** trong `apps/web/app/globals.css` (`:root` + bản tối); component chỉ dùng utility theo tên nghĩa (`bg-surface`, `text-ink-muted`, `bg-accent`, `rounded-card`, `shadow-soft`…), không dùng màu Tailwind mặc định hay `dark:`. Dạng sóng (canvas) đọc màu `--wave-*` qua `hooks/useThemeColors.ts`.
+- Phần dùng chung ở `apps/web/components/ui/`: `Card`, `Button`/`ButtonLink`, `Chip`, `SegmentedControl`, `Badge`, `Kbd`, `Notice`, `Page`, `BackLink`, class ô nhập (`field-styles.ts`), link (`link-styles.ts`).
+- **Thanh tab** ở đầu mọi trang (`apps/web/components/nav/`): **Nghe** (`/`, cả `/listen/*` và `/folders/*`) · **Từ vựng** (`/vocab/*`) · **Thống kê** (`/stats`). Tab đang mở lấy từ đoạn đầu của đường dẫn (`useSelectedLayoutSegment`, bọc `Suspense` vì dự án bật `cacheComponents`). Tab Từ vựng có số màu đào = thẻ cần ôn + thẻ mới hôm nay (đọc lại mỗi lần đổi trang). Thanh tab không dính khi cuộn, vì trang lời thoại đã có thanh `sticky` riêng.
+- **Toast** báo kết quả sau mỗi thao tác sửa dữ liệu do người dùng bấm (`apps/web/components/toast/`, gọi bằng `useToast()` trong `hooks/useToast.ts`: `toast.success(…)`, `toast.error(…)`, `toast.info(…)`; `ToastProvider` đặt trong `app/layout.tsx`). Góc dưới bên phải (màn hẹp: hết bề ngang ở đáy), xa trình phát ở đầu trang nghe và thanh khớp thời gian dính ở trên; tối đa 4 cái xếp chồng; tự đóng sau 3,5 giây (lỗi 6 giây), dừng đếm khi rê chuột hoặc focus vào, có nút ×. Thời gian và số toast tối đa ở `apps/web/lib/toast.ts`. Trình đọc màn hình: kết quả đọc lịch sự (`role="status"`), lỗi đọc ngay (`aria-live="assertive"`).
   - Có toast: tải MP3 lên (bài mới), đổi tên / chuyển thư mục / xóa bài, tạo / sửa / xóa thư mục, lưu từ bằng phím V, lưu / xóa lời thoại, lưu / xóa kết quả đọc PDF và tạo lời thoại từ PDF, tạo / sửa / xóa bộ thẻ, thêm / sửa / xóa thẻ, nhập CSV.
   - Không toast: bookmark (thấy ngay trong danh sách), việc tự động (lưu vị trí nghe, thời gian nghe, dạng sóng, cách chia PDF), chấm thẻ khi ôn, "Điền từ điển" (có dòng kết quả riêng), sửa lời thoại khi chưa bấm Lưu. Tải trùng giữ dòng báo chi tiết trong ô tải lên.
   - Lỗi của các thao tác trên cũng thành toast (thay `window.alert` và dòng lỗi đầu trang); lỗi khi điền form (tên trùng, từ đã có…) và lỗi của từng file đang tải lên vẫn hiện tại chỗ.
@@ -121,52 +151,59 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 
 ## 3. Cài đặt & chạy
 
+Các lệnh `cd apps/...` bên dưới bắt đầu từ thư mục gốc của repo. Mỗi ứng dụng có bộ phụ thuộc và lệnh chạy riêng.
+
+**Khi chuyển từ cấu trúc cũ:**
+- Trên Render, đặt **Root Directory** thành `apps/server`; trên Vercel, đặt **Root Directory** thành `apps/web`. Kiểm tra cả bộ lọc đường dẫn và lệnh build tùy chỉnh nếu có. Triển khai lại từ phiên bản chứa cấu trúc mới.
+- Khi kéo thay đổi bằng Git trên máy khác, chuyển các tệp cục bộ không được Git quản lý sang vị trí tương ứng: `backend/.env`, `uploads/`, `whisper/`, `logs/` sang `apps/server/`, và `frontend/.env.local` sang `apps/web/` nếu có. Không ghi đè dữ liệu đã có. Cài lại phụ thuộc ở mỗi ứng dụng.
+- Máy Windows có tác vụ `TA Backend`: đổi đường dẫn của `start.ps1` trong Task Scheduler sang `apps\server\scripts\start.ps1`. Nếu cần cài lại bản chạy thường trực, xem bước 4.
+
 1. Tạo database trong MySQL 8 (một lần):
    ```sql
    CREATE DATABASE ta CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
 2. Backend:
    ```powershell
-   cd backend
+   cd apps/server
    copy .env.example .env      # rồi điền DATABASE_URL=mysql://user:password@localhost:3306/ta
    pnpm install
    pnpm run start:dev          # http://localhost:3000
    ```
 3. Frontend:
    ```powershell
-   cd frontend
+   cd apps/web
    npm install
    npm run dev                 # http://localhost:3001
    ```
-   `npm run dev` / `npm run build` tự chạy `scripts/copy-vendor-assets.mjs` trước: chép worker của pdf.js, lõi Tesseract và dữ liệu tiếng Anh `eng.traineddata` (~24 MB) vào `frontend/public/vendor/` (không commit) để nhập PDF/OCR chạy offline.
-   Nếu backend không chạy ở cổng 3000: tạo `frontend/.env.local` với `NEXT_PUBLIC_API_URL=http://localhost:<cổng>`.
-   Lưu MP3 trên Cloudflare R2 (tùy chọn; không đặt thì MP3 nằm trong `backend/uploads/`):
+   `npm run dev` / `npm run build` tự chạy `scripts/copy-vendor-assets.mjs` trước: chép worker của pdf.js, lõi Tesseract và dữ liệu tiếng Anh `eng.traineddata` (~24 MB) vào `apps/web/public/vendor/` (không commit) để nhập PDF/OCR chạy offline.
+   Nếu backend không chạy ở cổng 3000: tạo `apps/web/.env.local` với `NEXT_PUBLIC_API_URL=http://localhost:<cổng>`.
+   Lưu MP3 trên Cloudflare R2 (tùy chọn; không đặt thì MP3 nằm trong `apps/server/uploads/`):
    - Trên Cloudflare: tạo bucket (vd. `ta-audio`, location hint APAC, Standard, **không** bật public); **Manage API Tokens → Create Account API token**, quyền **Object Read & Write**, chỉ cho bucket đó; vào bucket → **Settings → CORS Policy** cho phép `GET`, `HEAD` từ `http://localhost:3001` và địa chỉ Vercel, header `Range`, expose `Content-Length`, `Content-Range`, `Accept-Ranges`.
-   - Trong `backend/.env`: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (chỉ hiện một lần khi tạo token), `R2_BUCKET`. Chỉ điền một phần thì backend không khởi động và báo thiếu biến nào. Token value không cần.
-   - MP3 đã có trên máy: `.\scripts\update.ps1` tự chép lên R2 trước khi thay bản đang chạy (bỏ qua file đã có trên R2, file trên máy được giữ lại; xóa tay sau khi đã chắc chắn). Chạy riêng: `node dist-prod/tracks/copy-audio-to-r2.js` trong `backend/`.
-   - Dùng `@nestjs/storage` (`S3Disk` cho R2, `LocalDisk` cho thư mục): `src/storage/audio-disk.ts` chọn đĩa, `src/storage/audio-store.ts` lưu / xóa / băm / ký link / tải về file tạm cho Whisper.
-   Tra từ và dịch Anh–Việt (tùy chọn): đặt khóa trong `backend/.env` trên máy và **Render → Environment** trên mạng, rồi khởi động lại backend. Không đặt khóa AI ở frontend.
+   - Trong `apps/server/.env`: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (chỉ hiện một lần khi tạo token), `R2_BUCKET`. Chỉ điền một phần thì backend không khởi động và báo thiếu biến nào. Token value không cần.
+   - MP3 đã có trên máy: `.\scripts\update.ps1` tự chép lên R2 trước khi thay bản đang chạy (bỏ qua file đã có trên R2, file trên máy được giữ lại; xóa tay sau khi đã chắc chắn). Chạy riêng: `node dist-prod/modules/tracks/copy-audio-to-r2.js` trong `apps/server/`.
+   - Dùng `@nestjs/storage` (`S3Disk` cho R2, `LocalDisk` cho thư mục): `src/shared/storage/audio-disk.ts` chọn đĩa, `src/shared/storage/audio-store.ts` lưu / xóa / băm / ký link / tải về file tạm cho Whisper.
+   Tra từ và dịch Anh–Việt (tùy chọn): đặt khóa trong `apps/server/.env` trên máy và **Render → Environment** trên mạng, rồi khởi động lại backend. Không đặt khóa AI ở frontend.
    - Chính: tại [Vilao API Keys](https://vilao.ai/console/keys), cấp quyền cho [vgpt/gpt-5.6-luna](https://vilao.ai/model/vgpt/gpt-5.6-luna). Sao chép endpoint HTTPS vào `VILAO_BASE_URL` (có hoặc không có `/v1` cuối), khóa vào `VILAO_API_KEY`. `VILAO_MODEL` mặc định `vgpt/gpt-5.6-luna`; nếu key dùng bí danh, điền đúng tên gọi trên key.
    - Dự phòng: `GEMINI_API_KEY` từ [Google AI Studio](https://aistudio.google.com/apikey), `GEMINI_MODEL` mặc định `gemini-3.5-flash-lite`. Backend chờ Vilao tối đa 45 giây khi dịch câu, 15 giây khi tra từ. Khi Vilao chưa bật, hết lượt, lỗi, hết thời gian chờ hoặc trả dữ liệu không hợp lệ, backend gửi cùng từ và ngữ cảnh hoặc câu cần dịch sang Gemini nếu có khóa và chờ tối đa 15 giây. Gói miễn phí của Gemini dùng dữ liệu gửi lên để cải thiện sản phẩm Google.
-   Tự khớp thời gian và chép lời bằng Whisper (tùy chọn): `cd backend; .\scripts\install-whisper.ps1` tải whisper.cpp bản CPU (`whisper-bin-x64.zip`, 8,7 MB, GitHub `ggml-org/whisper.cpp` bản `b5907` = v1.9.6) và model `ggml-base.en.bin` (148 MB, Hugging Face `ggerganov/whisper.cpp`) vào `backend/whisper/` (không commit), kiểm tra SHA-256 trước khi dùng; `-Model tiny.en` cho bản nhẹ hơn (77,7 MB, đặt thêm `WHISPER_MODEL=whisper/ggml-tiny.en.bin`). Biến `WHISPER_CLI`, `WHISPER_MODEL`, `WHISPER_THREADS` (mặc định 4) trong `backend/.env`, đường dẫn tính từ `backend/`. Lúc chạy tốn khoảng 400 MB RAM và 4 luồng CPU; bài 4:30 mất khoảng 40 giây.
-   Whisper trên Cloudflare Workers AI (tùy chọn, thay cho whisper.cpp; chạy được cả trên Render): tạo token ở **AI → Workers AI → Use REST API → Create a Workers AI API Token** (quyền Workers AI Read + Edit), đặt `WORKERS_AI_TOKEN` trong `backend/.env` (tài khoản lấy theo `R2_ACCOUNT_ID`, hoặc đặt `WORKERS_AI_ACCOUNT_ID`; model `WORKERS_AI_MODEL` mặc định `@cf/openai/whisper-large-v3-turbo`) rồi khởi động lại backend. Có token thì backend gửi MP3 (base64) lên Cloudflare, không chạy whisper.cpp; không có thì như cũ. Bài 4:19 nghe mất 20–28 giây (whisper.cpp trên máy khoảng 40 giây) và tốn khoảng 200 neuron; gói miễn phí 10.000 neuron/ngày (khoảng 200 phút âm thanh, tức chừng 50 bài 4 phút), hết thì báo 429 tới 00:00 UTC (7 giờ sáng giờ Việt Nam). `track_words` giữ một kết quả cho mỗi bài kèm tên model, nên đổi giữa whisper.cpp và Workers AI thì bài được nghe lại (kết quả cũ bị thay).
-   Khóa backend bằng mật khẩu (nên bật cho bản trên Render): đặt `APP_PASSWORD` (ít nhất 10 ký tự) và `AUTH_SECRET` (ít nhất 32 byte ngẫu nhiên, tạo bằng `node -e "console.log(crypto.randomBytes(32).toString('base64'))"`) trong **dashboard Render → Environment** rồi deploy lại; trên máy thì trong `backend/.env` nếu muốn (máy chỉ mình dùng có thể để trống). Đặt mật khẩu mà thiếu / ngắn `AUTH_SECRET`, hoặc mật khẩu ngắn hơn 10 ký tự, thì backend không khởi động và báo lý do. Mỗi thiết bị nhập mật khẩu một lần.
+   Tự khớp thời gian và chép lời bằng Whisper (tùy chọn): `cd apps/server; .\scripts\install-whisper.ps1` tải whisper.cpp bản CPU (`whisper-bin-x64.zip`, 8,7 MB, GitHub `ggml-org/whisper.cpp` bản `b5907` = v1.9.6) và model `ggml-base.en.bin` (148 MB, Hugging Face `ggerganov/whisper.cpp`) vào `apps/server/whisper/` (không commit), kiểm tra SHA-256 trước khi dùng; `-Model tiny.en` cho bản nhẹ hơn (77,7 MB, đặt thêm `WHISPER_MODEL=whisper/ggml-tiny.en.bin`). Biến `WHISPER_CLI`, `WHISPER_MODEL`, `WHISPER_THREADS` (mặc định 4) trong `apps/server/.env`, đường dẫn tính từ `apps/server/`. Lúc chạy tốn khoảng 400 MB RAM và 4 luồng CPU; bài 4:30 mất khoảng 40 giây.
+   Whisper trên Cloudflare Workers AI (tùy chọn, thay cho whisper.cpp; chạy được cả trên Render): tạo token ở **AI → Workers AI → Use REST API → Create a Workers AI API Token** (quyền Workers AI Read + Edit), đặt `WORKERS_AI_TOKEN` trong `apps/server/.env` (tài khoản lấy theo `R2_ACCOUNT_ID`, hoặc đặt `WORKERS_AI_ACCOUNT_ID`; model `WORKERS_AI_MODEL` mặc định `@cf/openai/whisper-large-v3-turbo`) rồi khởi động lại backend. Có token thì backend gửi MP3 (base64) lên Cloudflare, không chạy whisper.cpp; không có thì như cũ. Bài 4:19 nghe mất 20–28 giây (whisper.cpp trên máy khoảng 40 giây) và tốn khoảng 200 neuron; gói miễn phí 10.000 neuron/ngày (khoảng 200 phút âm thanh, tức chừng 50 bài 4 phút), hết thì báo 429 tới 00:00 UTC (7 giờ sáng giờ Việt Nam). `track_words` giữ một kết quả cho mỗi bài kèm tên model, nên đổi giữa whisper.cpp và Workers AI thì bài được nghe lại (kết quả cũ bị thay).
+   Khóa backend bằng mật khẩu (nên bật cho bản trên Render): đặt `APP_PASSWORD` (ít nhất 10 ký tự) và `AUTH_SECRET` (ít nhất 32 byte ngẫu nhiên, tạo bằng `node -e "console.log(crypto.randomBytes(32).toString('base64'))"`) trong **dashboard Render → Environment** rồi deploy lại; trên máy thì trong `apps/server/.env` nếu muốn (máy chỉ mình dùng có thể để trống). Đặt mật khẩu mà thiếu / ngắn `AUTH_SECRET`, hoặc mật khẩu ngắn hơn 10 ký tự, thì backend không khởi động và báo lý do. Mỗi thiết bị nhập mật khẩu một lần.
 4. Backend chạy thường trực trên máy (tự chạy khi đăng nhập Windows; frontend đặt trên Vercel):
    ```powershell
-   cd backend
+   cd apps/server
    .\scripts\update.ps1              # build bản production vào dist-prod/ (không đụng dist/ của start:dev)
    .\scripts\install-autostart.ps1   # đăng ký tác vụ "TA Backend" trong Task Scheduler và chạy ngay
    ```
-   - `scripts/start.ps1` chạy `node dist-prod/main.js` ẩn, tự chạy lại sau 10 giây nếu backend dừng (vd. MySQL chưa sẵn sàng). Log ở `backend/logs/` (không commit).
+   - `scripts/start.ps1` chạy `node dist-prod/main.js` ẩn, tự chạy lại sau 10 giây nếu backend dừng (vd. MySQL chưa sẵn sàng). Log ở `apps/server/logs/` (không commit).
    - Có code mới: chạy lại `.\scripts\update.ps1` (build xong mới thay bản đang chạy; build lỗi thì bản cũ giữ nguyên).
    - Bản thường trực và `pnpm run start:dev` cùng dùng cổng trong `.env`: khi code backend thì tạm dừng bản thường trực bằng `Stop-ScheduledTask -TaskName 'TA Backend'` rồi `.\scripts\stop-server.ps1`; dùng lại bằng `Start-ScheduledTask -TaskName 'TA Backend'`.
    - Gỡ: `Unregister-ScheduledTask -TaskName 'TA Backend' -Confirm:$false`.
-   - Frontend trên Vercel, chỉ dùng trên chính máy chạy backend: không cần đặt `NEXT_PUBLIC_API_URL` (mặc định `http://localhost:3000`, trình duyệt cho trang HTTPS gọi `localhost`); chỉ cần thêm địa chỉ Vercel vào `CORS_ORIGIN` trong `backend/.env`. Muốn dùng từ thiết bị khác thì backend cần địa chỉ HTTPS (Tailscale serve / Cloudflare Tunnel), đặt vào `NEXT_PUBLIC_API_URL` rồi Redeploy.
+   - Frontend trên Vercel, chỉ dùng trên chính máy chạy backend: không cần đặt `NEXT_PUBLIC_API_URL` (mặc định `http://localhost:3000`, trình duyệt cho trang HTTPS gọi `localhost`); chỉ cần thêm địa chỉ Vercel vào `CORS_ORIGIN` trong `apps/server/.env`. Muốn dùng từ thiết bị khác thì backend cần địa chỉ HTTPS (Tailscale serve / Cloudflare Tunnel), đặt vào `NEXT_PUBLIC_API_URL` rồi Redeploy.
 
 ## 4. Quy trình làm một tính năng
 1. Thống nhất yêu cầu → ghi vào mục **Lộ trình** bên dưới.
 2. Tạo nhánh `feature/<ten-ngan>` từ `main`.
-3. Viết code + test (unit test cạnh code, e2e trong `backend/test/`).
+3. Viết code + test (unit test cạnh code, e2e trong `apps/server/test/`).
 4. Chạy lint, test, build (xem `CLAUDE.md`), chạy thử trên trình duyệt.
 5. Commit (Conventional Commits) → push → merge vào `main`.
 6. Cập nhật **Trạng thái** và **Nhật ký** trong file này.
@@ -175,7 +212,7 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 
 | Phím | Chức năng |
 |---|---|
-| **Ctrl** (nhấn rồi thả, không kèm phím khác) | Lùi 3 giây — dùng được cả khi đang gõ chữ. Riêng Nghe chép: nếu đã dừng, nghe lại đoạn đang chép |
+| **Ctrl** (nhấn rồi thả, không kèm phím khác) | Nghe chép: phát lại từ đầu đoạn đang chép. Các chế độ khác: lùi 3 giây. Dùng được cả khi đang gõ chữ |
 | Space | Phát / Dừng |
 | ← / → | Lùi / Tiến 5 giây |
 | Shift + ← / → | Lùi / Tiến 2 giây |
@@ -222,17 +259,17 @@ Migration nằm trong `backend/drizzle/`, app tự áp dụng khi khởi động
 
 | Phím | Chức năng |
 |---|---|
-| Enter | Kiểm tra đoạn đang gõ: hiện từ đúng, che từ sai hoặc thiếu bằng dấu sao. Đúng hết thì có thể bấm Enter để đi tiếp |
+| Enter | Kiểm tra đoạn đang gõ: hiện từ đúng, che từ sai hoặc thiếu bằng dấu sao. Đúng hết thì hiện bản dịch. Nhấn Enter lần nữa để đi tiếp, kể cả khi đang chờ dịch |
 | Shift + Enter | Nghe lại từ đầu đoạn đang chép |
 | Tab | Gợi ý 1 từ tiếp theo (Shift + Tab vẫn rời khỏi ô gõ) |
-| Ctrl (nhấn rồi thả) | Đang phát: lùi 3 giây, tối đa tới đầu đoạn. Đã dừng hoặc hết đoạn: nghe lại từ đầu đoạn. Luôn dừng ở cuối đoạn đang chép |
+| Ctrl (nhấn rồi thả) | Nghe lại từ đầu đoạn đang chép, dù đang phát, đã dừng hay đã hết đoạn. Dừng ở cuối đoạn. Đoạn chưa có mốc thời gian thì không tua |
 
-Danh sách phím này nằm ở `DICTATION_SHORTCUTS` (`frontend/lib/shortcuts.ts`), thời gian chờ trước khi tự sang câu là `DICTATION_AUTO_NEXT_MS` (0.9 giây).
+Danh sách phím này nằm ở `DICTATION_SHORTCUTS` (`apps/web/lib/shortcuts.ts`). Mặc định dừng để đọc bản dịch. Nếu bật “Tự sang câu khi đúng hết”, thời gian chờ là `DICTATION_AUTO_NEXT_MS` (0,9 giây) kể từ lúc chấm đúng.
 
 Ghi chú:
 - Ctrl chỉ kích hoạt khi **thả** phím mà không bấm phím/chuột nào khác trong lúc giữ, nên Ctrl+C, Ctrl+V, Ctrl+R, Ctrl+click, Ctrl+lăn chuột vẫn hoạt động bình thường.
 - Các phím khác bị bỏ qua khi đang gõ trong ô nhập liệu.
-- Số giây tua, giới hạn tốc độ, thời gian lùi khi khớp (`SYNC_REACTION_SEC`) và bước chỉnh (`SYNC_NUDGE_SEC`) nằm trong `frontend/lib/shortcuts.ts`.
+- Số giây tua, giới hạn tốc độ, thời gian lùi khi khớp (`SYNC_REACTION_SEC`) và bước chỉnh (`SYNC_NUDGE_SEC`) nằm trong `apps/web/lib/shortcuts.ts`.
 
 ## 6. Lộ trình
 
@@ -261,7 +298,7 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
   - Chọn khoảng trang cần lấy (vd. phần audioscript ở cuối sách)
   - Mỗi trang tự nhận loại: trang có chữ thật → đọc thẳng bằng **pdf.js** (nhanh, chính xác); trang ảnh scan → **OCR bằng Tesseract.js** ngay trên trình duyệt (miễn phí, không cần API key, không gửi file đi đâu)
   - Gắn nhãn mỗi trang "chữ gốc" / "OCR" để biết trang nào cần soát kỹ
-  - Thư viện chỉ tải khi mở chức năng nhập PDF (dynamic import), chạy trong Web Worker để giao diện không đứng; dữ liệu tiếng Anh `eng.traineddata` để sẵn trong `frontend/public/` để chạy offline
+  - Thư viện chỉ tải khi mở chức năng nhập PDF (dynamic import), chạy trong Web Worker để giao diện không đứng; dữ liệu tiếng Anh `eng.traineddata` để sẵn trong `apps/web/public/` để chạy offline
   - Làm sạch ảnh trước khi OCR (chuyển xám, tăng tương phản, lọc nét mờ) vì ảnh scan sách thường in hằn chữ mờ của mặt sau trang
 - [x] **Một PDF cho cả thư mục**: sách thường gộp đáp án + lời thoại của nhiều bài vào một file, nên PDF được nhập ở cấp thư mục và chỉ đọc/OCR một lần (lưu kết quả để chia lại không phải OCR lại)
 - [x] **Màn hình chia bài**:
@@ -282,18 +319,19 @@ Mục tiêu: mỗi bài nghe có lời thoại chia theo câu, mỗi câu có m�
 - [x] Tô sáng từng từ trong câu đang phát (từ đã nghe chữ đậm, từ đang nghe nền đào, phần còn lại mờ), theo thời gian từng từ Whisper nghe được (`GET /tracks/:id/word-times`). Bài chưa được Whisper nghe (lời thoại từ `.srt`, khớp tay) thì chỉ tô cả câu như trước
 - [x] Màn rộng: lời thoại nằm cạnh trình phát và luôn hiện khi cuộn
 - [x] **Đóng lời thoại / Mở lời thoại** ngay trong tab Lời thoại, nhớ lựa chọn trên thiết bị. Khi đóng, vẫn nghe bình thường và có thể chuyển thẳng sang Nghe chép hoặc Shadowing.
-- [x] **Dịch / Ẩn dịch** ở từng câu Lời thoại và đoạn Nghe chép. Chỉ gửi câu hoặc đoạn tiếng Anh được chọn khi bấm Dịch. Nghe chép tự ẩn bản dịch khi sang đoạn khác. Nếu không dịch được, có liên kết mở câu gốc trên Google Dịch.
+- [x] **Dịch / Ẩn dịch**: Lời thoại chỉ gửi câu khi bấm Dịch. Nghe chép tự gửi lời thoại gốc của đoạn hiện tại để dịch khi bắt đầu luyện đoạn đó, kể cả khi sau đó bỏ qua. Không gửi nội dung người học gõ. Bản dịch hiện khi chấm đúng hoặc bấm Dịch và ẩn khi sang đoạn khác. Nếu dịch lỗi, có nút thử lại và liên kết Google Dịch.
 - [x] Chế độ tự dừng sau mỗi câu (phím T), nghe lại câu (phím P)
-- [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl vẫn lùi 3s khi đang gõ), so sánh và chấm điểm, đánh dấu từ sai / thiếu
+- [x] Nghe chép (dictation): ẩn lời thoại, gõ lại câu nghe được (Ctrl nghe lại từ đầu đoạn), so sánh và chấm điểm, đánh dấu từ sai / thiếu
 - [x] Nghe chép kiểu dailydictation.com:
   - **Phát từng đoạn độc lập**: với bài tối đa 10 phút và 20 MiB, khi mở Nghe chép, Web Audio API giải mã âm thanh ở 24 kHz và trộn về mono. Trình duyệt cắt theo mẫu âm thanh, chỉ phát WAV tạm của đoạn hiện tại bằng thẻ audio để giữ cao độ khi chỉnh tốc độ. Phát lại không cần gọi Whisper hay tải thêm file. Bài quá giới hạn, chưa rõ thời lượng, trình duyệt không hỗ trợ hoặc giải mã thất bại thì phát theo mốc trên MP3 gốc.
   - **Giữ MP3 trên thiết bị** (tùy chọn từng bài, mặc định tắt): lưu MP3 gốc trong Cache Storage của trình duyệt nếu được hỗ trợ. Bỏ chọn để xóa bản lưu; khi xóa bài, ứng dụng cũng thử xóa bản lưu trên trình duyệt đang dùng. Chỉ bật trên thiết bị riêng vì bản lưu không mã hóa. Trình duyệt có thể thu hồi dung lượng. Lần mở sau vẫn cần kết nối để đọc bài, lời thoại và tiến độ từ máy chủ.
   - Khi gõ chưa hiện số từ hay dấu sao. **Kiểm tra / Enter** hiện kết quả dưới ô gõ, kể cả khi để trống: từ đúng màu xanh, từ sai hoặc thiếu che bằng dấu sao, chữ gõ sai hoặc thừa bị gạch. Gõ tiếp thì ẩn kết quả.
   - Số đếm từ 0 đến 99 có thể gõ bằng chữ số hoặc chữ tiếng Anh, ví dụ `4` và `four`, `24` và `twenty-four` hoặc `twenty four`. Đáp án, gợi ý và điểm vẫn theo từng từ của lời thoại gốc.
+  - Chấp nhận dạng rút gọn và dạng đầy đủ theo cả hai chiều, ví dụ `we're` ↔ `we are`, `won't` ↔ `will not`, `can't` ↔ `cannot` hoặc `can not`. Chấp nhận cả dấu nháy thẳng và cong. Với `'s` và `'d`, dùng từ đi sau và danh sách phân từ phổ biến để phân biệt một số cách dùng; không tự suy diễn sở hữu cách của tên riêng.
   - Kiểm tra không tính là gợi ý. **Tab** mở 1 từ tiếp theo (màu mật ong), bỏ qua tên đã hiện. **Hiện đáp án** mở cả đoạn.
   - Tự gợi ý tên người trong đoạn. Bấm từ gạch ngang để sửa hoặc xóa từ thừa, bấm dấu sao hay gợi ý để điền từ đúng. Nhấn Enter để chấm lại.
-  - Kiểm tra đúng hết thì báo "Chính xác!" và tự sang đoạn/câu sau (tắt được); có thể bấm nút chuyển tiếp để bỏ qua.
-- [x] **Tách câu vừa để nghe chép** (`splitForDictation` trong `frontend/lib/transcript.ts`), áp dụng khi nhập PDF, dán chữ, `.txt` (`.srt`/`.vtt` giữ nguyên dòng):
+  - Kiểm tra đúng hết thì báo "Chính xác!" và hiện bản dịch. Mặc định nhấn Enter lần nữa để tiếp tục; có thể bật tự sang câu hoặc bấm nút chuyển tiếp để bỏ qua.
+- [x] **Tách câu vừa để nghe chép** (`splitForDictation` trong `apps/web/lib/transcript.ts`), áp dụng khi nhập PDF, dán chữ, `.txt` (`.srt`/`.vtt` giữ nguyên dòng):
   - Mỗi câu một dòng, kể cả trong cùng một lượt nói (tên người nói giữ ở mọi mảnh, trang nghe chỉ hiện tên ở dòng đầu mỗi lượt).
   - Giữ câu trọn nghĩa, kể cả câu trả lời chỉ 2 từ. Khi có mốc từ, câu đến 20 từ và 7 giây thường được giữ nguyên; nếu quá 5 giây và có khoảng nghỉ ở ranh giới mệnh đề thì cân nhắc tách. Với câu cần chia, nhắm khoảng 4 giây/đoạn, ưu tiên dấu câu, khoảng lặng và đầu mệnh đề. Khi chưa có mốc, chỉ chia nhỏ câu trên 20 từ, nhắm khoảng 10 từ/đoạn.
   - Trong Nghe chép, câu đã lưu có mốc từng từ phù hợp tự chia thành các đoạn liên tiếp (vd. "Câu 1/24 · đoạn 1/2"). Mỗi đoạn nghe và kiểm tra riêng; điểm tính theo tổng số từ tự gõ đúng trên cả câu gốc. Thiếu mốc phù hợp thì nghe nguyên câu.
@@ -312,7 +350,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - [x] Lưu từ mới ngay lúc đang nghe (phím V: kèm bài nghe + đoạn câu gốc, bộ thẻ của bài được tạo tự động) hoặc thêm tay trong trang bộ thẻ; trang nghe có mục "Từ vựng của bài" (bấm từ để nghe lại câu gốc)
 - [x] Thẻ: từ, phiên âm, nghĩa tiếng Việt, câu ví dụ, ghi chú, phát âm bằng text-to-speech của trình duyệt (Web Speech API, giọng tiếng Anh có sẵn của máy)
 - [x] Ôn tập ngắt quãng (SM-2 kiểu Anki: Quên / Khó / Được / Dễ), màn hình "Ôn tập hôm nay · N cần ôn · M mới"; mỗi nút hiện trước số ngày đến lần ôn sau; thẻ "Quên" quay lại cuối buổi; tối đa 20 thẻ mới/ngày
-  - Lịch: thẻ mới Khó/Được 1 ngày, Dễ 4 ngày; lần 2 Được 6 ngày; sau đó khoảng cách × độ dễ (ease, bắt đầu 2.5, tối thiểu 1.3); Khó ×1.2 và ease −0.15; Dễ ×1.3 và ease +0.15; Quên: học lại từ đầu, ease −0.2. Thuật toán ở `backend/src/vocab/sm2.ts` (có unit test)
+  - Lịch: thẻ mới Khó/Được 1 ngày, Dễ 4 ngày; lần 2 Được 6 ngày; sau đó khoảng cách × độ dễ (ease, bắt đầu 2.5, tối thiểu 1.3); Khó ×1.2 và ease −0.15; Dễ ×1.3 và ease +0.15; Quên: học lại từ đầu, ease −0.2. Thuật toán ở `apps/server/src/modules/vocab/sm2.ts` (có unit test)
 - [x] Bộ thẻ (deck) theo chủ đề / bài nghe; nhập / xuất CSV (đọc dấu phẩy / chấm phẩy / tab, có hoặc không có dòng tiêu đề tiếng Anh/Việt; không tiêu đề thì cột theo thứ tự từ, nghĩa, phiên âm, ví dụ, ghi chú; bỏ qua từ đã có)
 - [x] Backend: module `vocab` (bảng `decks`, `cards`, `reviews`) trong cùng MySQL
 - [x] Chạy thử trên trình duyệt với MySQL thật
@@ -343,7 +381,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Đo trên bài 1 (có sách để so): 583/593 từ đúng y hệt; sai tên riêng (Dubashi → Dabashi), "our age" → "R-H", "Mm" → "Hmm", "OK" → "okay". Bài 4:18 không có sách: 54 câu sau 35 giây. Độ tin cậy từng từ của Whisper không chỉ ra từ sai nên không tô từ nghi sai: cần soát tên riêng và số.
 
 ### Hạ tầng
-- [x] **Lưu MP3 trên Cloudflare R2** (khi đặt `R2_*` trong `backend/.env`; không đặt thì vẫn lưu trên máy như cũ)
+- [x] **Lưu MP3 trên Cloudflare R2** (khi đặt `R2_*` trong `apps/server/.env`; không đặt thì vẫn lưu trên máy như cũ)
   - Upload: file chờ kiểm tra ở `uploads/.incoming/` (đúng MP3, chưa có bài trùng) rồi mới đẩy lên R2, xong thì xóa bản trên máy. Thêm DB lỗi thì xóa file vừa đẩy.
   - Nghe: `/tracks/:id/audio` chuyển hướng tới link ký tạm 12 giờ; dạng sóng lấy link qua `/tracks/:id/audio/link`. Whisper tải MP3 về file tạm rồi xóa sau khi nghe.
   - Chặn tải trùng dùng cột `sha256` thay vì đọc lại file; bài cũ được tính một lần khi cần (hoặc lúc chép lên R2) rồi lưu lại.
@@ -359,6 +397,8 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
   - Từ lấy từ `segments[].words[]`; từ không có dấu cách đứng trước ghép vào từ trước trong cùng đoạn (" C" + "-L" + "-A" = "C-L-A", " Uh" + "-huh."); dấu câu đứng riêng ghép vào từ trước; đoạn kết thúc không có dấu câu mà sau khoảng lặng ≥ 0,3 giây là đoạn viết hoa thì thêm dấu chấm (cùng quy tắc với whisper.cpp).
 
 ## 7. Trạng thái hiện tại
+- **Nghe chép**: dịch ngầm đoạn đang luyện, tự hiện khi chấm đúng và dừng để đọc. Bấm Dịch trong lúc chờ dùng chung yêu cầu. Chấm được dạng viết tắt và đầy đủ, giữ vị trí gợi ý và điểm theo lời thoại gốc.
+- **Cấu trúc dự án**: `apps/server` và `apps/web` dùng riêng pnpm và npm. CI, cấu hình chạy trên máy, Drizzle và script PowerShell đã dùng đường dẫn mới. Khi triển khai, cập nhật thư mục gốc theo mục 3.
 - **Gõ số trong Nghe chép**: chấp nhận hai cách viết số đếm 0–99 theo cả hai chiều. Đã thử trên Chrome ở 1366px và 375px với API giả lập: `4 tickets for 24 dollars` được 100% khi lời thoại là `Four tickets for twenty four dollars.`, gõ `5` thay `4` bị báo sai.
 - **Âm thanh Nghe chép**: trình phát thường vẫn dùng MP3. Với bài đủ điều kiện, Nghe chép phát từng đoạn độc lập để tránh lẫn âm do dừng trễ. Dạng sóng và Nghe chép dùng chung lần tải toàn bộ MP3 với file tối đa 20 MiB; thẻ audio gốc có thể tải thêm dữ liệu khi đọc thời lượng hoặc phát thông thường. Bộ nhớ âm thanh mono tối đa khoảng 58 MB, chưa tính MP3, dữ liệu tạm và đoạn WAV. Đổi bài sẽ giải phóng các URL tạm và bộ đệm trong RAM. Tiến độ, bookmark và tua dùng thời gian của cả bài.
 - **Ghép câu khi Nghe chép**: ghép các mảnh đang nói dở hoặc một số lời dẫn một từ của cùng người nói, tối đa 20 từ và 7 giây cho mỗi nhóm ghép. Giữ riêng khi đổi người, có khoảng nghỉ từ 0,35 giây hoặc mốc cách nhau. Nếu thiếu nhãn người nói, chỉ ghép khi câu còn dang dở. Hiện phạm vi câu gốc, ví dụ “Câu 1–2/61”; điểm và luyện lại vẫn theo từng câu.
@@ -366,7 +406,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - **Nghe chép**: tên người được gợi ý dựa vào nhãn người nói, cách chào/giới thiệu và một số tên phổ biến. Tự gõ tên vẫn được điểm; bấm điền tính là dùng gợi ý.
 - **Tra từ và dịch câu**: ưu tiên Vilao GPT-5.6 Luna (tối đa 15 giây khi tra từ, 45 giây khi dịch Nghe chép và Lời thoại), dùng Gemini khi cần. Mỗi yêu cầu chưa có trong bộ nhớ đệm thử từng nhà cung cấp đã cấu hình tối đa một lần, theo thứ tự này.
 - **Thông báo kết nối**: chỉ hiện khi kiểm tra kết nối ban đầu. Dịch câu, tra từ và chạy Whisper chậm không làm hiện lại thông báo.
-- **Nghe chép**: giữ mốc đầu và cuối của đoạn đang chép khi tua và phát lại. Ctrl khi dừng phát lại từ đầu đoạn. Nếu đang chờ tự chuyển sau khi gõ đúng, thao tác nghe lại hủy lần chuyển đó; nhấn Enter để đi tiếp.
+- **Nghe chép**: Ctrl luôn phát lại từ đầu đoạn đang chép, kể cả khi đang phát. Nút −3s vẫn tua trong đoạn. Nếu đang chờ tự chuyển sau khi gõ đúng, thao tác nghe lại hủy lần chuyển đó; nhấn Enter để đi tiếp.
 - **Mở lời thoại ngay trong trang nghe**: Thêm/Sửa lời thoại và Khớp thời gian dùng lại dữ liệu của trình phát. Riêng hai yêu cầu tải bài và lời thoại có giới hạn 15 giây mỗi lần, kể cả thời gian chờ Render; khi lỗi có nút Thử lại. Trình sửa chỉ mở sau khi có dữ liệu hoặc máy chủ báo chưa có lời thoại. Đã thử trên Chrome với bài 120001 từ Render (mở và tải lại, không sửa bài thật) và bản build với API giả lập ở 1366px và 375px (chặn chuyển trang, lưu, xóa, liên kết cũ, thử lại khi lỗi hoặc hết thời gian). Chưa triển khai bản sửa lên Vercel.
 - **Build frontend bằng pnpm** (21/12): đã sửa lỗi thiếu `tesseract.js-core/package.json` ở bước `prebuild`. Trên máy, `pnpm run build`, `npm run build` và `npm run lint` đều đạt. Cần xác nhận trên lần triển khai Vercel tiếp theo.
 - **Dịch Anh–Việt và Ctrl lùi 3 giây** (21/12): đã kiểm tra trên Chrome ở 1366px và 375px với âm thanh và API giả lập. Đã thử ẩn/hiện bản dịch, chuyển đoạn, trường hợp thiếu cấu hình và Ctrl trong ô gõ. Chưa gọi Gemini thật. Frontend và backend lint + build đạt; 198 unit test, 33 e2e đạt, 2 e2e cần MySQL bỏ qua.
@@ -375,7 +415,7 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - **Thanh tab Nghe · Từ vựng · Thống kê**: xong. Trang chủ bỏ tiêu đề lớn và card Từ vựng. Lint + build đạt, đã xem trên trình duyệt (sáng, tối, 375px).
 - **Nghe chép kiểu dailydictation.com**: xong (chỉ frontend, không đổi API/DB). Lint + tsc + build đạt; hàm tách câu/che chữ/chấm kiểm bằng script node; đã chạy thử trên bản build với dữ liệu giả (không ghi vào backend).
 - **Tự tra từ khi thêm thẻ** (phiên âm từ từ điển; từ loại, nghĩa, ví dụ, đồng nghĩa từ Gemini hoặc từ điển miễn phí): xong. Backend: 85 unit test, 15 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `card_pos_synonyms` đã chạy trên MySQL thật (backend thường trực đã cập nhật). Đã tra thật qua backend thường trực: Gemini `gemini-3.5-flash-lite` trả lời dưới 1 giây, chọn đúng nghĩa theo câu (`book` trong "book a table" → verb "đặt chỗ", trong "reading a book" → noun "cuốn sách"); Gemini thỉnh thoảng trả 503 thì tự dùng từ điển miễn phí. Frontend: lint + build đạt, đã thử trên bản build cổng 3002 với API giả (tự tra khi gõ, không ghi đè ô đã gõ, lưu thẻ, điền cả bộ thẻ, sửa thẻ, từ không có, màn 375px); phím V trên trang nghe dùng cùng form nhưng chưa bấm thử.
-- **Tự khớp thời gian bằng Whisper**: xong. Backend: 126 unit test, 20 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `track_words` đã chạy trên MySQL thật (backend thường trực đã cập nhật); whisper.cpp + `base.en` đã cài vào `backend/whisper/`. Đã chạy thật bài 1 qua backend thường trực và trên trình duyệt (dev server cổng 3001 + backend thật): tự khớp, dùng lại kết quả, nút ▶, Hủy (dừng `whisper-cli`), dấu ⚠ và bỏ dấu khi chỉnh, hỏi trước khi thay mốc, màn 375px. Không bấm Lưu: lời thoại bài 1 trong MySQL vẫn chưa có mốc. Frontend: lint + build đạt.
+- **Tự khớp thời gian bằng Whisper**: xong. Backend: 126 unit test, 20 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `track_words` đã chạy trên MySQL thật (backend thường trực đã cập nhật); whisper.cpp + `base.en` đã cài vào `apps/server/whisper/`. Đã chạy thật bài 1 qua backend thường trực và trên trình duyệt (dev server cổng 3001 + backend thật): tự khớp, dùng lại kết quả, nút ▶, Hủy (dừng `whisper-cli`), dấu ⚠ và bỏ dấu khi chỉnh, hỏi trước khi thay mốc, màn 375px. Không bấm Lưu: lời thoại bài 1 trong MySQL vẫn chưa có mốc. Frontend: lint + build đạt.
 - **Whisper chép lời**: xong. Backend: 131 unit test, 21 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt, backend thường trực đã cập nhật. Đã chạy thật trên trình duyệt (dev server cổng 3001 + backend thật) với bài "Homework Listening 1 - 3" (chép 54 câu có mốc, nhãn tự điền, hỏi trước khi thay, tự khớp lại dùng kết quả cũ, nút ▶) và "Homework Listening 1 - 1" (Hủy dừng `whisper-cli`, màn 375px). Không bấm Lưu: hai bài vẫn chưa có lời thoại trong MySQL (kết quả nghe của bài 11 đã lưu trong `track_words`, bấm lại có ngay). Frontend: lint + build đạt.
 - **Không tải trùng bài nghe**: xong. Backend 134 unit test, 22 e2e test đạt, lint + build đạt, backend thường trực đã cập nhật; frontend lint + build đạt. Đã thử trên trình duyệt: tải lại "Homework Listening 1 - 3" ở "Tất cả" thì báo bài đã có trong "Homework day 1", không thêm bài, không thêm file. Hai cặp bài trùng tạo trước khi sửa (12/14, 13/15) chưa dọn.
 - **Lưu MP3 trên Cloudflare R2**: xong. Backend: 150 unit test, 24 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `track_sha256` đã chạy trên MySQL thật. Đã chép 6 MP3 cũ lên bucket (chạy lại: 0 chép, 6 đã có), file trên máy giữ nguyên. Đã thử thật với bucket (backend dev cổng 3002 + frontend dev cổng 3001, không đụng bản thường trực): upload một MP3 mới (lên R2, không còn file trên máy), phát, tua tới 1:00, dạng sóng tự tạo từ file trên R2 (CORS đúng), phát bài cũ đã chép, xóa bài thì file trên R2 mất. Frontend: lint + build đạt. Bản thường trực đã cập nhật bằng `update.ps1` (cổng 3000 chuyển hướng tới R2; CORS của bucket cho cả địa chỉ Vercel). Frontend trên Vercel còn bản cũ: phát nhạc vẫn được, nhưng bài mới tải lên không vẽ được dạng sóng cho tới khi frontend mới được deploy.
@@ -385,8 +425,8 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - **PWA cơ bản + rà giao diện cho màn cảm ứng**: xong (chỉ frontend). Lint + tsc + build đạt (icon và manifest được tạo tĩnh lúc build). Đã thử trên trình duyệt (backend dev cổng 3000 + frontend dev cổng 3001, không ghi gì vào DB): thẻ `<head>` (manifest, icon, `theme-color` sáng/tối, `interactive-widget`), manifest, 5 icon đúng cỡ (xem cả khi cắt tròn); giả lập điện thoại 375px: chip / nút to ra, không tràn ngang, nghe chép bấm nút Kiểm tra và cuộn tới kết quả, màn khớp thời gian nút 36px và câu xuống dòng, nút Sửa/Xóa thẻ rõ hẳn; chế độ máy tính giữ nguyên cỡ cũ. Chưa thử: cài thật lên điện thoại / Windows, bàn phím ảo (trình duyệt của app không giả lập được), iPhone. Lúc thử, cả 6 bài trong MySQL trên máy đều không phát được: R2 trả 404 cho file MP3 (link ký của backend trên máy trỏ tới file không có trong bucket), chưa rõ vì sao.
 - **Git**: mọi phần ở trên đã commit và push lên `main` trên GitHub (tới `4367c0e`, 16/12, gồm cả dọn dẹp kỹ thuật và tô sáng từng từ). Các nhánh `feature/cozy-ui`, `feature/pwa`, `feature/r2-storage` đã merge nên đã xóa (chỉ có ở máy, chưa từng push).
 - **Dọn dẹp kỹ thuật** (nhánh `fix/tech-cleanup`): CI GitHub Actions (`.github/workflows/ci.yml`), ước thời gian Whisper theo bộ nhận dạng đang dùng, tách nhỏ `AudioPlayer.tsx`. Đã commit trong `4367c0e`.
-- **Tô sáng từng từ + lời thoại cạnh trình phát**: xong. Backend: 174 unit test, 26 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt. Frontend: lint + tsc + build đạt. Đã thử trên trình duyệt (backend dev cổng 3000 + frontend dev cổng 3001): bài 15 có đủ thời gian cho 428/428 từ; MP3 lấy tạm từ `backend/uploads` vì R2 vẫn 404, phát tắt tiếng: từ đang nghe chạy đúng theo tiếng ("You" → "know," → "who" → "have" → "something"), 1024px và 1440px hai cột, lời thoại vẫn hiện khi cuộn xuống ô Tốc độ / Bookmark, tab Nghe chép vừa trong cột phải, 375px xếp dọc như cũ và không tràn ngang, chế độ tối và sáng. Lúc thử, thống kê hôm nay có thêm vài giây nghe; vị trí nghe bài 15 đã trả về 0:00. Chưa commit, nằm chung cây làm việc với phần dọn dẹp kỹ thuật (nhánh `fix/tech-cleanup`).
-- **Khóa backend + R2 404 + Render ngủ + 4 tính năng học (giai đoạn 6)**: xong trên nhánh `feature/lock-and-study`, **chưa commit**. Backend: 198 unit test, 31 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `dictation_attempts` đã chạy trên MySQL của máy này (TiDB trên Render chạy khi deploy). Frontend: lint + tsc + build đạt. Đã thử trên trình duyệt (backend dev cổng 3000 khóa bằng mật khẩu thử chỉ có trong biến môi trường của tiến trình, không ghi vào `backend/.env`; frontend dev cổng 3001 gọi API qua `127.0.0.2` để bật banner và thử lại như với Render): 401 mở màn mật khẩu, sai mật khẩu báo "Sai mật khẩu.", đúng thì tải lại và dùng bình thường; bài 15 (file chưa có trên R2) phát được qua link ký; tìm "you" ra 16 câu, bấm câu thì mở `?t=13.4` và tự phát; nghe chép lưu 83% (1 gợi ý / 6 từ), luyện lại câu sai thành 100%, thư viện hiện "Chép 2/51", `/stats` hiện 3 câu / 94%; "Nghe & gõ" với bộ thẻ thử (câu gốc tự phát, chỗ trống, gõ sai thì báo đáp án và gợi ý Quên; không chấm); tắt backend thì banner hiện dưới thanh tab, bật lại thì trang tự gọi được; xuất CSV có token và đọc được tên file. Đã xóa dữ liệu thử (bộ thẻ thử, 3 dòng nghe chép), đặt lại vị trí nghe bài 15 về 0:00; còn lại khoảng 30 giây nghe bài 15 trong thống kê hôm nay và giờ "nghe gần nhất" của bài 15.
+- **Tô sáng từng từ + lời thoại cạnh trình phát**: xong. Backend: 174 unit test, 26 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt. Frontend: lint + tsc + build đạt. Đã thử trên trình duyệt (backend dev cổng 3000 + frontend dev cổng 3001): bài 15 có đủ thời gian cho 428/428 từ; MP3 lấy tạm từ `apps/server/uploads` vì R2 vẫn 404, phát tắt tiếng: từ đang nghe chạy đúng theo tiếng ("You" → "know," → "who" → "have" → "something"), 1024px và 1440px hai cột, lời thoại vẫn hiện khi cuộn xuống ô Tốc độ / Bookmark, tab Nghe chép vừa trong cột phải, 375px xếp dọc như cũ và không tràn ngang, chế độ tối và sáng. Lúc thử, thống kê hôm nay có thêm vài giây nghe; vị trí nghe bài 15 đã trả về 0:00. Chưa commit, nằm chung cây làm việc với phần dọn dẹp kỹ thuật (nhánh `fix/tech-cleanup`).
+- **Khóa backend + R2 404 + Render ngủ + 4 tính năng học (giai đoạn 6)**: xong trên nhánh `feature/lock-and-study`, **chưa commit**. Backend: 198 unit test, 31 e2e test đạt (2 e2e cần MySQL bỏ qua), lint + build đạt; migration `dictation_attempts` đã chạy trên MySQL của máy này (TiDB trên Render chạy khi deploy). Frontend: lint + tsc + build đạt. Đã thử trên trình duyệt (backend dev cổng 3000 khóa bằng mật khẩu thử chỉ có trong biến môi trường của tiến trình, không ghi vào `apps/server/.env`; frontend dev cổng 3001 gọi API qua `127.0.0.2` để bật banner và thử lại như với Render): 401 mở màn mật khẩu, sai mật khẩu báo "Sai mật khẩu.", đúng thì tải lại và dùng bình thường; bài 15 (file chưa có trên R2) phát được qua link ký; tìm "you" ra 16 câu, bấm câu thì mở `?t=13.4` và tự phát; nghe chép lưu 83% (1 gợi ý / 6 từ), luyện lại câu sai thành 100%, thư viện hiện "Chép 2/51", `/stats` hiện 3 câu / 94%; "Nghe & gõ" với bộ thẻ thử (câu gốc tự phát, chỗ trống, gõ sai thì báo đáp án và gợi ý Quên; không chấm); tắt backend thì banner hiện dưới thanh tab, bật lại thì trang tự gọi được; xuất CSV có token và đọc được tên file. Đã xóa dữ liệu thử (bộ thẻ thử, 3 dòng nghe chép), đặt lại vị trí nghe bài 15 về 0:00; còn lại khoảng 30 giây nghe bài 15 trong thống kê hôm nay và giờ "nghe gần nhất" của bài 15.
 - **Tiếp theo**: người dùng đặt `APP_PASSWORD` + `AUTH_SECRET` trong dashboard Render, deploy lại Render và Vercel, nhập mật khẩu một lần trên điện thoại; thử nghe chép, "Luyện lại câu hay sai", ôn "Nghe & gõ", tìm kiếm và mục tiêu hằng ngày. Các kỹ năng Nói/Đọc/Viết/Ngữ pháp chỉ làm khi người dùng yêu cầu.
 
 ## 8. Nhật ký
@@ -430,3 +470,6 @@ Tài nguyên máy khi OCR: ~1 nhân CPU, 100–300 MB RAM, 2–6 giây/trang (PD
 - 2026-12-30: Dùng Web Audio API chuẩn bị đoạn nghe riêng trong RAM, thêm tùy chọn giữ MP3 trên thiết bị để nghe tiếp hôm sau, tự dùng trình phát gốc cho bài dài hoặc khi không giải mã được.
 - 2026-12-30: Tăng thời gian chờ Vilao khi dịch từ 15 lên 45 giây để tránh ngắt kết nối sớm (`CLIENT_DISCONNECT`). Backend ghi riêng lỗi hết thời gian chờ, không ghi nội dung câu hay khóa API. Xóa khóa Vilao khỏi file cấu hình mẫu.
 - 2026-12-30: Cho phép gõ số đếm 0–99 bằng chữ số hoặc chữ tiếng Anh trong Nghe chép, giữ vị trí sửa từ khi số từ gõ vào khác số từ trong lời thoại.
+- 2026-12-31: Chuyển `backend` sang `apps/server`, `frontend` sang `apps/web`. Gom các tính năng NestJS vào `src/modules`, tách cấu hình, kết nối DB, lưu trữ và kiểu dùng chung. Giữ nguyên API, schema và các migration.
+- 2027-01-01: Dịch trước đoạn Nghe chép đang luyện, hiện khi chấm đúng, mặc định nhấn Enter để sang đoạn sau. Chấp nhận các dạng rút gọn tiếng Anh thông dụng và cách viết đầy đủ tương ứng.
+- 2027-01-01: Đổi Ctrl trong Nghe chép thành nghe lại từ đầu đoạn ở mọi trạng thái phát. Giữ Ctrl lùi 3 giây ở các chế độ khác.
