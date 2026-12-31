@@ -18,11 +18,19 @@ build/
 coverage/
 
 # App data
-backend/uploads/
-# Whisper binary and model (backend/scripts/install-whisper.ps1)
-backend/whisper/
+apps/server/uploads/
+# Whisper binary and model (apps/server/scripts/install-whisper.ps1)
+apps/server/whisper/
 
 # Next.js generated
 next-env.d.ts
-# Copied from node_modules by frontend/scripts/copy-vendor-assets.mjs
-frontend/public/vendor/
+# Copied from node_modules by apps/web/scripts/copy-vendor-assets.mjs
+apps/web/public/vendor/
+
+# Git does not move ignored local files when another checkout pulls the new layout.
+/backend/uploads/
+/backend/whisper/
+/backend/dist-prod/
+/backend/dist-prod.next/
+/backend/logs/
+/frontend/public/vendor/
